@@ -1,0 +1,16 @@
+# Build kimenet
+/target
+/dist
+*.exe
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Környezet
+.env
+.env.local

@@ -1,0 +1,5 @@
+{
+  "name": "Windows Audio Mixer",
+  "description": "Low-latency audio mixer with per-input 6-stage FX chain, multi-band parametric EQ, and real-time Web Audio routing.",
+  "requestFramePermissions": ["microphone"]
+}

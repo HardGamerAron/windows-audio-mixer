@@ -102,6 +102,20 @@ npm run build
 npm run preview
 ```
 
+### Build as a Native Windows Executable (`.exe`)
+
+The project includes a lightweight **Tauri v2** desktop wrapper (`src-tauri/`) with a native Windows system tray icon, minimize-to-tray on close (`×`), and release optimizations (`lto = true`, `opt-level = 3`, `strip = true`).
+
+- **Build locally on Windows** (requires [Rust](https://rustup.rs/) + MSVC Build Tools):
+  ```bash
+  npm install
+  npm run desktop:build
+  ```
+  Output:
+  - Standalone executable: `src-tauri/target/release/windows-audio-mixer.exe`
+  - Installers: `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/bundle/msi/`
+- **Or build on GitHub Actions (no local Rust needed):** Push to GitHub and run **Actions → Build Windows Executable** (`.github/workflows/build-windows.yml`) to download the compiled `.exe` and installers directly.
+
 ---
 
 ## Project Structure

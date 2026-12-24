@@ -1,0 +1,26 @@
+[package]
+name = "windows-audio-mixer"
+version = "0.1.0"
+description = "Low-latency adaptive frosted-glass audio mixer with per-channel FX rack and parametric EQ"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "windows_audio_mixer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+# Optimize for maximum runtime performance and a small native Windows executable
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true

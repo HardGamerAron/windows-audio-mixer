@@ -1,7 +1,10 @@
-# Build kimenet
+# Build output
 /target
+/src-tauri/target
+/src-tauri/gen
 /dist
 *.exe
+*.msi
 
 # IDE / OS
 .idea/
@@ -11,6 +14,6 @@
 .DS_Store
 Thumbs.db
 
-# Környezet
+# Environment
 .env
 .env.local

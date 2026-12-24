@@ -134,14 +134,6 @@ src/
 
 ---
 
-## Documentation
-
-- [Architecture](docs/ARCHITECTURE.md)
-- [File Structure](docs/FILE_STRUCTURE.md)
-- [Build Phases](docs/BUILD_PHASES.md)
-
----
-
 ## License
 
 Licensed under the [MIT License](LICENSE).

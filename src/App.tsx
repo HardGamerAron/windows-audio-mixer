@@ -36,6 +36,14 @@ import {
 } from './components/UpdateCheckerPanel';
 import { VstImportPanel } from './components/VstImportPanel';
 import {
+  desktopHideToTray,
+  desktopIsMaximized,
+  desktopMinimize,
+  desktopStartDragging,
+  desktopToggleMaximize,
+  isDesktopApp,
+} from './desktop';
+import {
   DEFAULT_HOTKEYS,
   formatBindingDisplay,
   formatHotkeyFromEvent,
@@ -168,6 +176,8 @@ export const App: React.FC = () => {
   const [vstLibrary, setVstLibrary] = useState<VstLibraryState>(loadVstLibrary);
   const [recordingHotkeyAction, setRecordingHotkeyAction] = useState<HotkeyActionId | null>(null);
   const [lastTriggeredHotkey, setLastTriggeredHotkey] = useState<string | null>(null);
+  const isDesktop = useMemo(() => isDesktopApp(), []);
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const [minimizedToTray, setMinimizedToTray] = useState<boolean>(() => {
     const initial = loadAppSettings();
     return initial.startMinimizedToTray && initial.minimizeToTrayOnClose;
@@ -690,9 +700,34 @@ export const App: React.FC = () => {
     }));
   }, []);
 
+  useEffect(() => {
+    if (!isDesktop) return;
+    let mounted = true;
+    const syncMax = () => {
+      void desktopIsMaximized().then((max) => {
+        if (mounted && typeof max === 'boolean') setWindowMaximized(max);
+      });
+    };
+    syncMax();
+    window.addEventListener('resize', syncMax);
+    return () => {
+      mounted = false;
+      window.removeEventListener('resize', syncMax);
+    };
+  }, [isDesktop]);
+
   const handleCornerClose = useCallback(() => {
     setShowThemeMenu(false);
     setOpenCopyRouteId(null);
+    if (isDesktop) {
+      if (appSettings.minimizeToTrayOnClose) {
+        desktopHideToTray();
+      } else {
+        stopEngine();
+        desktopHideToTray();
+      }
+      return;
+    }
     if (appSettings.minimizeToTrayOnClose) {
       setMinimizedToTray(true);
     } else {
@@ -700,7 +735,24 @@ export const App: React.FC = () => {
       setFxRackState(null);
       setOutputEqTarget(null);
     }
-  }, [appSettings.minimizeToTrayOnClose, stopEngine]);
+  }, [appSettings.minimizeToTrayOnClose, isDesktop, stopEngine]);
+
+  const handleTitlebarMouseDown = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!isDesktop || e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, input, select, a, .theme-popover, .latency-popover')) return;
+      desktopStartDragging();
+    },
+    [isDesktop],
+  );
+
+  const handleToggleMaximize = useCallback(() => {
+    if (!isDesktop) return;
+    void desktopToggleMaximize().then((max) => {
+      if (typeof max === 'boolean') setWindowMaximized(max);
+    });
+  }, [isDesktop]);
 
   const executeHotkeyAction = useCallback(
     (actionId: HotkeyActionId) => {
@@ -850,8 +902,10 @@ export const App: React.FC = () => {
   ]);
 
   const effViewportH = viewportH / clampUiZoom(appSettings.uiZoom);
-  const stripHeight = Math.max(180, effViewportH - (appSettings.showTelemetryBar ? 330 : 255));
-  const winStripHeight = Math.max(150, effViewportH - (appSettings.showTelemetryBar ? 265 : 195));
+  // Reserve full space for custom titlebar, nav row, optional telemetry bar, toolbar, strip chrome & bottom buttons
+  const chromeOverhead = (appSettings.showTelemetryBar ? 412 : 332) + (isDesktop ? 6 : 0);
+  const stripHeight = Math.min(440, Math.max(150, Math.round(effViewportH - chromeOverhead)));
+  const winStripHeight = Math.min(460, Math.max(150, Math.round(effViewportH - (appSettings.showTelemetryBar ? 330 : 250))));
 
   const activeMasterPeak = useMemo(
     () => Object.values(status.outputs).reduce((m, v) => Math.max(m, v), 0),
@@ -887,9 +941,90 @@ export const App: React.FC = () => {
 
   return (
     <I18nProvider lang={appSettings.language}>
-      <div className={`app-root${minimizedToTray ? ' tray-hidden' : ''}`}>
-        {/* Top tab bar, adaptive theme popover & corner tray/close action */}
-        <div className="row" style={{ justifyContent: 'space-between' }}>
+      <div
+        className={`app-root${minimizedToTray ? ' tray-hidden' : ''}${isDesktop ? ' desktop-frameless' : ''}${windowMaximized ? ' desktop-maximized' : ''}`}
+      >
+        {/* Custom frameless window title bar with drag region and native SVG window controls */}
+        <div
+          className="custom-titlebar"
+          onMouseDown={handleTitlebarMouseDown}
+          onDoubleClick={(e) => {
+            if (!(e.target as HTMLElement | null)?.closest('button')) {
+              handleToggleMaximize();
+            }
+          }}
+        >
+          <div className="titlebar-brand">
+            <span className="titlebar-logo" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                <rect x="2" y="2" width="2.2" height="12" rx="1.1" fill="currentColor" opacity="0.45" />
+                <rect x="1.1" y="4.8" width="4" height="2.4" rx="1.1" fill="currentColor" />
+                <rect x="6.9" y="2" width="2.2" height="12" rx="1.1" fill="currentColor" opacity="0.45" />
+                <rect x="6" y="9" width="4" height="2.4" rx="1.1" fill="currentColor" />
+                <rect x="11.8" y="2" width="2.2" height="12" rx="1.1" fill="currentColor" opacity="0.45" />
+                <rect x="10.9" y="6.2" width="4" height="2.4" rx="1.1" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="titlebar-name">Windows Audio Mixer</span>
+            {isDesktop && <span className="titlebar-engine-badge">NATIVE</span>}
+          </div>
+
+          <div className="titlebar-drag-spacer" />
+
+          <div className="titlebar-win-controls">
+            {isDesktop && (
+              <>
+                <button
+                  type="button"
+                  className="win-ctrl-btn"
+                  title="Minimize"
+                  aria-label="Minimize"
+                  onClick={desktopMinimize}
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <path d="M2 6h8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="win-ctrl-btn"
+                  title={windowMaximized ? 'Restore' : 'Maximize'}
+                  aria-label={windowMaximized ? 'Restore' : 'Maximize'}
+                  onClick={handleToggleMaximize}
+                >
+                  {windowMaximized ? (
+                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                      <rect x="1.5" y="3.5" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.25" />
+                      <path d="M3.5 3.5V2.2a1 1 0 0 1 1-1H9.8a1 1 0 0 1 1 1v5.3a1 1 0 0 1-1 1H8.5" stroke="currentColor" strokeWidth="1.25" />
+                    </svg>
+                  ) : (
+                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                      <rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.2" stroke="currentColor" strokeWidth="1.25" />
+                    </svg>
+                  )}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="win-ctrl-btn close"
+              title={
+                appSettings.minimizeToTrayOnClose
+                  ? t.cornerClose.minimizeTip
+                  : t.cornerClose.stopTip
+              }
+              aria-label={t.cornerClose.minimizeTip}
+              onClick={handleCornerClose}
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation tabs, live latency status bar & adaptive theme popover */}
+        <div className="app-nav-row">
           <div className="row">
             <button
               type="button"
@@ -1032,20 +1167,6 @@ export const App: React.FC = () => {
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              className="win-icon-btn close"
-              title={
-                appSettings.minimizeToTrayOnClose
-                  ? t.cornerClose.minimizeTip
-                  : t.cornerClose.stopTip
-              }
-              aria-label={t.cornerClose.minimizeTip}
-              onClick={handleCornerClose}
-            >
-              ×
-            </button>
           </div>
         </div>
 
@@ -1180,9 +1301,9 @@ export const App: React.FC = () => {
                         key={route.id}
                         className={`group-box strip-card${appSettings.compactStrips ? ' compact' : ''}${isLive ? ' signal-live' : ''}${route.mute ? ' muted-strip' : ''}`}
                       >
-                      <div className="row" style={{ justifyContent: 'space-between', position: 'relative' }}>
-                        <span className="strong">{t.mixer.inputTitle(i + 1)}</span>
-                        <div className="row" style={{ gap: 4 }}>
+                      <div className="strip-card-head">
+                        <span className="strong strip-card-title">{t.mixer.inputTitle(i + 1)}</span>
+                        <div className="strip-head-actions">
                           <div className="copy-menu-wrap" data-strip-copy-wrap>
                             <button
                               type="button"
@@ -1424,7 +1545,11 @@ export const App: React.FC = () => {
                         <button type="button" className="btn" onClick={() => openFxRack(route.id, 'eq')}>
                           {t.mixer.eqShort}
                         </button>
-                        <button type="button" className="btn" onClick={() => openFxRack(route.id)}>
+                        <button
+                          type="button"
+                          className="btn flex-grow"
+                          onClick={() => openFxRack(route.id)}
+                        >
                           {t.mixer.fxRack}
                         </button>
                       </div>
@@ -1453,8 +1578,8 @@ export const App: React.FC = () => {
                       key={busInfo.id}
                       className={`group-box strip-card${appSettings.compactStrips ? ' compact' : ''}${isBusLive ? ' signal-live' : ''}${bus.mute ? ' muted-strip' : ''}`}
                     >
-                      <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <span className="strong">{t.mixer.outputTitle(idx + 1)}</span>
+                      <div className="strip-card-head">
+                        <span className="strong strip-card-title">{t.mixer.outputTitle(idx + 1)}</span>
                         <button
                           type="button"
                           className="win-icon-btn small close"

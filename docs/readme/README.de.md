@@ -120,14 +120,6 @@ src/
 
 ---
 
-## Dokumentation
-
-- [Architektur](../ARCHITECTURE.md)
-- [Dateistruktur](../FILE_STRUCTURE.md)
-- [Build-Phasen](../BUILD_PHASES.md)
-
----
-
 ## Lizenz
 
 Veröffentlicht unter der [MIT-Lizenz](../../LICENSE).

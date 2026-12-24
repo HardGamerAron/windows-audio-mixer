@@ -16,11 +16,13 @@
         "title": "Windows Audio Mixer",
         "width": 1280,
         "height": 820,
-        "minWidth": 920,
-        "minHeight": 620,
+        "minWidth": 960,
+        "minHeight": 640,
         "center": true,
         "resizable": true,
-        "decorations": true
+        "decorations": false,
+        "transparent": true,
+        "shadow": true
       }
     ],
     "security": {

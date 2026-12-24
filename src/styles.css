@@ -160,8 +160,8 @@ body,
   width: calc(100vw / var(--ui-zoom, 1));
   height: calc(100vh / var(--ui-zoom, 1));
   zoom: var(--ui-zoom, 1);
-  padding: 12px 14px;
-  gap: 10px;
+  padding: 10px 14px 12px;
+  gap: 8px;
   position: relative;
   background: var(--bg-root);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
@@ -169,8 +169,126 @@ body,
   transition: background 0.25s ease, color 0.2s ease;
 }
 
+.app-root.desktop-frameless {
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  /* Let Windows native DWM Acrylic handle the hardware blur with crisp transparency */
+  backdrop-filter: saturate(var(--glass-sat));
+  -webkit-backdrop-filter: saturate(var(--glass-sat));
+}
+
+.app-root.desktop-frameless.desktop-maximized {
+  border-radius: 0;
+  border: none;
+}
+
 .app-root.tray-hidden {
   display: none;
+}
+
+/* Custom integrated frameless window title bar (replaces plain Windows caption bar) */
+.custom-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  padding: 0 2px 4px;
+  margin: -2px -4px 0;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  cursor: default;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 4px;
+  pointer-events: none;
+}
+
+.titlebar-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(145deg, rgba(114, 158, 206, 0.26), rgba(30, 35, 45, 0.72));
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.titlebar-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.titlebar-engine-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.titlebar-drag-spacer {
+  flex: 1;
+  min-width: 24px;
+  align-self: stretch;
+}
+
+.titlebar-win-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.win-ctrl-btn {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-weak);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.win-ctrl-btn:hover {
+  background: var(--bg-widget-hover);
+  border-color: var(--border);
+  color: var(--text-strong);
+}
+
+.win-ctrl-btn.close:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.app-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .row {
@@ -574,7 +692,7 @@ body,
   flex: 1;
   min-height: 0;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: auto;
   padding-bottom: 6px;
 }
 
@@ -582,13 +700,13 @@ body,
   display: inline-flex;
   align-items: stretch;
   gap: 10px;
-  min-height: 100%;
+  min-height: 0;
 }
 
 .group-box {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -597,16 +715,37 @@ body,
 }
 
 .strip-card {
-  width: 196px;
+  width: 236px;
   flex-shrink: 0;
   position: relative;
   overflow: visible;
 }
 
 .strip-card.compact {
-  width: 168px;
+  width: 204px;
   padding: 8px;
   gap: 5px;
+}
+
+.strip-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  position: relative;
+}
+
+.strip-card-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.strip-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .bus-name-input {
@@ -815,26 +954,31 @@ body,
 .strip-fx-badge {
   font-size: 10px;
   font-family: ui-monospace, monospace;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   color: var(--accent-text);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .strip-meter-meta {
   display: flex;
   align-items: stretch;
   gap: 8px;
+  flex: 1;
+  min-height: 0;
 }
 
 .strip-side-info {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding-top: 8px;
+  gap: 6px;
+  padding-top: 6px;
   flex: 1;
+  min-width: 0;
 }
 
 .side-stat {
@@ -857,12 +1001,23 @@ body,
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .strip-controls .btn {
   padding: 4px 8px;
   font-size: 11px;
+  flex-shrink: 0;
+}
+
+.strip-card.compact .strip-controls .btn {
+  padding: 4px 6px;
+  font-size: 10.5px;
+}
+
+.strip-controls .btn.flex-grow {
+  flex: 1;
+  text-align: center;
 }
 
 /* GPU-composited dB meter & fader strip */

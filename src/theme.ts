@@ -2,6 +2,7 @@
  * Adaptive frosted-glass theme manager that derives cohesive UI, meter, and EQ colors
  * from the active system/background theme and optional tint color.
  */
+import { desktopSyncVibrancy } from './desktop';
 
 export type ThemeMode = 'auto' | 'dark' | 'light';
 
@@ -190,6 +191,9 @@ export function applyThemeToDocument(settings: ThemeSettings): 'dark' | 'light' 
   setVar('--tier-beginner', hslToCss(hue, Math.max(accentSat, 24), isLight ? 36 : 74));
   setVar('--tier-intermediate', isLight ? '#a16207' : '#eab308');
   setVar('--tier-advanced', isLight ? '#475569' : '#cbd5e1');
+
+  // Mirror glass tint & opacity onto the native Windows DWM Acrylic backdrop when running in Tauri
+  desktopSyncVibrancy(!isLight, settings.tintHex, settings.neutral, settings.glassOpacity);
 
   return resolved;
 }

@@ -120,14 +120,6 @@ src/
 
 ---
 
-## Dokumentáció
-
-- [Architektúra](../ARCHITECTURE.md)
-- [Fájlstruktúra](../FILE_STRUCTURE.md)
-- [Build fázisok](../BUILD_PHASES.md)
-
----
-
 ## Licenc
 
 Az alkalmazás az [MIT licenc](../../LICENSE) alatt érhető el.

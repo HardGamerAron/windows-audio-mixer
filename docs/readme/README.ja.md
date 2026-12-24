@@ -120,14 +120,6 @@ src/
 
 ---
 
-## ドキュメント
-
-- [アーキテクチャ](../ARCHITECTURE.md)
-- [ファイル構成](../FILE_STRUCTURE.md)
-- [ビルドフェーズ](../BUILD_PHASES.md)
-
----
-
 ## ライセンス
 
 [MIT ライセンス](../../LICENSE) の下で提供されています。

@@ -120,14 +120,6 @@ src/
 
 ---
 
-## 相关文档
-
-- [架构说明](../ARCHITECTURE.md)
-- [文件结构](../FILE_STRUCTURE.md)
-- [构建阶段](../BUILD_PHASES.md)
-
----
-
 ## 许可证
 
 基于 [MIT 许可证](../../LICENSE) 开源。

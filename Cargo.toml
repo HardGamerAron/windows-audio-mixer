@@ -5,7 +5,7 @@ edition = "2021"
 
 [features]
 # Windowson alapból semmilyen Linux/macOS hang-backend nem fordul (nincs alsa-sys, nincs pkg-config).
-default = ["rayon"]
+default = ["rayon", "ui-gui"]
 # Marker feature: a régi `--features "asio rayon"` parancs továbbra is működik.
 # (A korábbi `asio = "0.1"` függőség egy 2015-ös hálózati crate volt, nem hangkártya-ASIO, ezért kikerült.)
 asio = []
@@ -13,15 +13,14 @@ vst = []
 alsa = ["dep:alsa"]
 coreaudio = ["dep:coreaudio-rs"]
 rayon = ["dep:rayon"]
-ui = ["dep:imgui", "dep:glutin"]
+# Marker feature, hogy a régi parancsok működjenek.
+ui = []
+ui-gui = ["dep:eframe"]
 
 [dependencies]
 rayon = { version = "1.8", optional = true }
-imgui = { version = "0.11", optional = true }
-glutin = { version = "0.31", optional = true }
+eframe = { version = "0.30", optional = true } # Modern GUI framework (egui)
 parking_lot = "0.12"
-crossbeam-channel = "0.5"
-thiserror = "1.0"
 
 # Platformfüggő backendek: csak a saját operációs rendszeren és csak feature-rel fordulnak.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -29,3 +28,12 @@ alsa = { version = "0.9", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio-rs = { version = "0.11", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.15"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Threading"] }
+
+[[bin]]
+name = "windows-audio-mixer"
+path = "src/main.rs"
+required-features = ["ui-gui"]

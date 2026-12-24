@@ -1,18 +1,11 @@
 //! Blokk-ütemező a plugin lánc feldolgozásához.
-//!
-//! Használja a `crossbeam-channel`-et a minták szinkronizálásához.
-/// 
-/// A `output_channel` (unused) field is prepared for future VST integration.
 use crate::engine::AudioGraph;
-use crossbeam_channel::{Receiver, unbounded};
 
 /// Szinkronizált audio lánc feldolgozó.
 pub struct AudioScheduler {
     graph: AudioGraph,
     lookahead_samples: usize,
     num_channels: usize,
-    /// Kimeneti csatorna a feldolgozott blokkokhoz (későbbre: VST integráció).
-    output_channel: Option<Receiver<Vec<f32>>>,
 }
 
 impl AudioScheduler {
@@ -28,12 +21,10 @@ impl AudioScheduler {
     ///
     /// A new AudioScheduler instance
     pub fn new(graph: AudioGraph, lookahead_samples: usize, num_channels: usize) -> Self {
-        let (_, rx) = unbounded();
         Self {
             graph,
             lookahead_samples,
             num_channels,
-            output_channel: Some(rx),
         }
     }
     pub fn lookahead_samples(&self) -> usize { self.lookahead_samples }

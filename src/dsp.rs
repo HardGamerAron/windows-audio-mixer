@@ -35,6 +35,42 @@ impl Biquad {
         let alpha = s / (2.0 * q.max(0.05));
         Self::from_raw(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
     }
+    pub fn low_shelf(freq: f32, gain_db: f32, q: f32, sr: f32) -> Self { Self::shelf(freq, gain_db, q, sr, 1.0) }
+    pub fn high_shelf(freq: f32, gain_db: f32, q: f32, sr: f32) -> Self { Self::shelf(freq, gain_db, q, sr, -1.0) }
+    /// `s` = 1: alsó, -1: felső shelf (RBJ cookbook).
+    fn shelf(freq: f32, gain_db: f32, q: f32, sr: f32, s: f32) -> Self {
+        let a = 10f32.powf(gain_db / 40.0);
+        let w = 2.0 * PI * freq.clamp(10.0, sr * 0.49) / sr;
+        let (sin, c) = w.sin_cos();
+        let k = a.sqrt() * sin / q.max(0.05);
+        let (p, m) = (a + 1.0, a - 1.0);
+        Self::from_raw(a * (p - s * m * c + k), s * 2.0 * a * (m - s * p * c), a * (p - s * m * c - k),
+            p + s * m * c + k, -s * 2.0 * (m + s * p * c), p + s * m * c - k)
+    }
+    pub fn low_pass(freq: f32, q: f32, sr: f32) -> Self {
+        let (c, alpha) = Self::angle(freq, q, sr);
+        Self::from_raw((1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+    }
+    pub fn high_pass(freq: f32, q: f32, sr: f32) -> Self {
+        let (c, alpha) = Self::angle(freq, q, sr);
+        Self::from_raw((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+    }
+    pub fn notch(freq: f32, q: f32, sr: f32) -> Self {
+        let (c, alpha) = Self::angle(freq, q, sr);
+        Self::from_raw(1.0, -2.0 * c, 1.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+    }
+    fn angle(freq: f32, q: f32, sr: f32) -> (f32, f32) {
+        let w = 2.0 * PI * freq.clamp(10.0, sr * 0.49) / sr;
+        (w.cos(), w.sin() / (2.0 * q.max(0.05)))
+    }
+    /// A szűrő erősítése dB-ben az adott frekvencián (a görbe rajzolásához).
+    pub fn response_db(&self, freq: f32, sr: f32) -> f32 {
+        let w = 2.0 * PI * freq / sr;
+        let (s1, c1) = w.sin_cos();
+        let (s2, c2) = (2.0 * w).sin_cos();
+        let power = |a0: f32, a1: f32, a2: f32| (a0 + a1 * c1 + a2 * c2).powi(2) + (a1 * s1 + a2 * s2).powi(2);
+        10.0 * (power(self.b0, self.b1, self.b2) / power(1.0, self.a1, self.a2)).max(1e-12).log10()
+    }
     /// Új együtthatók, a szűrő állapotát megtartja (nincs kattanás paraméterváltáskor).
     pub fn with_state_of(mut self, old: &Biquad) -> Self { self.z1 = old.z1; self.z2 = old.z2; self }
     #[inline]

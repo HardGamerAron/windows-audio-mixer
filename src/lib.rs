@@ -13,7 +13,8 @@
 pub mod core;
 pub mod dsp;
 pub mod engine;
-pub mod io;
+pub mod eq;
+pub mod fx;
 pub mod plugins;
 pub mod scheduler;
 pub mod vst;

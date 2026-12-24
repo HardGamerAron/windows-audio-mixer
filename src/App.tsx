@@ -39,6 +39,7 @@ import {
   desktopHideToTray,
   desktopIsMaximized,
   desktopMinimize,
+  desktopQuit,
   desktopStartDragging,
   desktopToggleMaximize,
   isDesktopApp,
@@ -178,6 +179,7 @@ export const App: React.FC = () => {
   const [lastTriggeredHotkey, setLastTriggeredHotkey] = useState<string | null>(null);
   const isDesktop = useMemo(() => isDesktopApp(), []);
   const [windowMaximized, setWindowMaximized] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [minimizedToTray, setMinimizedToTray] = useState<boolean>(() => {
     const initial = loadAppSettings();
     return initial.startMinimizedToTray && initial.minimizeToTrayOnClose;
@@ -715,6 +717,69 @@ export const App: React.FC = () => {
       window.removeEventListener('resize', syncMax);
     };
   }, [isDesktop]);
+
+  // Replace default browser/WebView2 context menu and browser shortcuts with native desktop GUI behavior
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) {
+        setContextMenu(null);
+        return;
+      }
+      e.preventDefault();
+      const zoom = appSettings.uiZoom || 1;
+      const menuW = 216;
+      const menuH = isDesktop ? 320 : 256;
+      const maxX = Math.max(8, window.innerWidth / zoom - menuW - 8);
+      const maxY = Math.max(8, window.innerHeight / zoom - menuH - 8);
+      setContextMenu({
+        x: Math.min(Math.max(8, e.clientX / zoom), maxX),
+        y: Math.min(Math.max(8, e.clientY / zoom), maxY),
+      });
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+        return;
+      }
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const isBrowserRefresh = e.key === 'F5' || (mod && key === 'r');
+      const isBrowserChrome =
+        (mod && (key === 'p' || key === 's' || key === 'u')) ||
+        (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'));
+      const isDesktopDevTools =
+        isDesktop && (e.key === 'F12' || (mod && e.shiftKey && (key === 'i' || key === 'j' || key === 'c')));
+
+      if (isBrowserChrome || (isDesktop && (isBrowserRefresh || isDesktopDevTools))) {
+        e.preventDefault();
+      }
+    };
+
+    const handleDismiss = () => setContextMenu(null);
+    const handleDragStart = (e: DragEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[draggable="true"], input, textarea')) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handleDismiss);
+    window.addEventListener('resize', handleDismiss);
+    window.addEventListener('blur', handleDismiss);
+    window.addEventListener('dragstart', handleDragStart);
+    return () => {
+      window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handleDismiss);
+      window.removeEventListener('resize', handleDismiss);
+      window.removeEventListener('blur', handleDismiss);
+      window.removeEventListener('dragstart', handleDragStart);
+    };
+  }, [appSettings.uiZoom, isDesktop]);
 
   const handleCornerClose = useCallback(() => {
     setShowThemeMenu(false);
@@ -2555,6 +2620,149 @@ export const App: React.FC = () => {
               {t.trayDock.restore}
             </button>
           </div>
+        </div>
+      )}
+
+      {contextMenu && (
+        <div
+          className="desktop-context-menu"
+          role="menu"
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={`desktop-ctx-item${running ? ' danger' : ''}`}
+            onClick={() => {
+              setContextMenu(null);
+              void toggleEngine();
+            }}
+          >
+            <span>{running ? t.trayDock.stop : t.trayDock.start}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={`desktop-ctx-item${masterMute ? ' active' : ''}`}
+            onClick={() => {
+              setContextMenu(null);
+              setMasterMute((m) => !m);
+            }}
+          >
+            <span>{masterMute ? t.trayDock.unmute : t.trayDock.mute}</span>
+          </button>
+          <div className="desktop-ctx-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="desktop-ctx-item"
+            onClick={() => {
+              setContextMenu(null);
+              setActiveTab('mixer');
+              addRoute();
+            }}
+          >
+            <span>{t.mixer.addInput}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="desktop-ctx-item"
+            onClick={() => {
+              setContextMenu(null);
+              setActiveTab('mixer');
+              addOutputBus();
+            }}
+          >
+            <span>{t.mixer.addOutput}</span>
+          </button>
+          <div className="desktop-ctx-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            className={`desktop-ctx-item${activeTab === 'mixer' ? ' active' : ''}`}
+            onClick={() => {
+              setContextMenu(null);
+              setActiveTab('mixer');
+            }}
+          >
+            <span>{t.tabs.mixer}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={`desktop-ctx-item${activeTab === 'windows' ? ' active' : ''}`}
+            onClick={() => {
+              setContextMenu(null);
+              setActiveTab('windows');
+            }}
+          >
+            <span>{t.tabs.windows}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={`desktop-ctx-item${activeTab === 'settings' ? ' active' : ''}`}
+            onClick={() => {
+              setContextMenu(null);
+              setActiveTab('settings');
+            }}
+          >
+            <span>{t.tabs.settings}</span>
+          </button>
+          <div className="desktop-ctx-sep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="desktop-ctx-item"
+            onClick={() => {
+              setContextMenu(null);
+              setShowThemeMenu((v) => !v);
+            }}
+          >
+            <span>{t.theme.button}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="desktop-ctx-item"
+            onClick={() => {
+              setContextMenu(null);
+              setAppSettings((prev) => ({ ...prev, uiZoom: 1 }));
+            }}
+          >
+            <span>Reset Zoom</span>
+            <span className="desktop-ctx-shortcut">100%</span>
+          </button>
+          {isDesktop && (
+            <>
+              <div className="desktop-ctx-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="desktop-ctx-item"
+                onClick={() => {
+                  setContextMenu(null);
+                  desktopHideToTray();
+                }}
+              >
+                <span>Minimize to Tray</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="desktop-ctx-item danger"
+                onClick={() => {
+                  setContextMenu(null);
+                  desktopQuit();
+                }}
+              >
+                <span>Quit</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </I18nProvider>

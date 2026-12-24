@@ -152,6 +152,15 @@ body,
   line-height: 1.4;
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .app-root {
@@ -3536,3 +3545,73 @@ body,
   flex-shrink: 0;
 }
 
+/* Custom frosted-glass desktop right-click menu (replaces browser/WebView2 context menu) */
+.desktop-context-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 204px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 var(--btn-highlight);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desktop-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+}
+
+.desktop-ctx-item:hover {
+  background: var(--bg-widget-hover);
+  border-color: var(--border);
+  color: var(--text-strong);
+}
+
+.desktop-ctx-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.desktop-ctx-item.danger {
+  color: var(--danger-text);
+}
+
+.desktop-ctx-item.danger:hover {
+  background: var(--danger-soft);
+  border-color: rgba(224, 82, 82, 0.42);
+  color: var(--danger-text);
+}
+
+.desktop-ctx-shortcut {
+  font-size: 10px;
+  color: var(--text-weak);
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-ctx-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--border);
+}

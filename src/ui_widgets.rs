@@ -165,7 +165,7 @@ pub fn studio_fader(
         let y = track_bottom - db_to_norm(db) * track_h;
         painter.line_segment(
             [Pos2::new(track_x + 7.0, y), Pos2::new(track_x + 11.0, y)],
-            Stroke::new(1.0, tick_color),
+            Stroke::new(1.0_f32, tick_color),
         );
         painter.text(
             Pos2::new(track_x + 14.0, y),
@@ -199,7 +199,7 @@ pub fn studio_fader(
     painter.rect_stroke(
         knob_rect,
         CornerRadius::same(4),
-        Stroke::new(1.0, tokens.knob_border),
+        Stroke::new(1.0_f32, tokens.knob_border),
         StrokeKind::Inside,
     );
 
@@ -245,7 +245,7 @@ pub fn send_pill_button(
     painter.rect_stroke(
         rect,
         CornerRadius::same(5),
-        Stroke::new(1.0, border_col),
+        Stroke::new(1.0_f32, border_col),
         StrokeKind::Inside,
     );
 
@@ -293,7 +293,7 @@ pub fn pill_action_button(
     painter.rect_stroke(
         rect,
         CornerRadius::same((height * 0.5) as u8),
-        Stroke::new(1.0, border),
+        Stroke::new(1.0_f32, border),
         StrokeKind::Inside,
     );
     painter.text(
@@ -331,7 +331,7 @@ pub fn bottom_eq_pill(ui: &mut Ui, tokens: ThemeTokens) -> Response {
     painter.rect_stroke(
         rect,
         CornerRadius::same(13),
-        Stroke::new(1.0, border),
+        Stroke::new(1.0_f32, border),
         StrokeKind::Inside,
     );
 
@@ -440,7 +440,7 @@ pub fn eq_editor_ui(
     painter.rect_stroke(
         rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, tokens.border),
+        Stroke::new(1.0_f32, tokens.border),
         StrokeKind::Inside,
     );
 
@@ -469,7 +469,7 @@ pub fn eq_editor_ui(
         let y = db_to_y(db);
         painter.line_segment(
             [Pos2::new(rect.left() + 34.0, y), Pos2::new(rect.right() - 14.0, y)],
-            Stroke::new(if db == 0.0 { 1.3 } else { 0.8 }, grid_col),
+            Stroke::new(if db == 0.0 { 1.3_f32 } else { 0.8_f32 }, grid_col),
         );
         painter.text(
             Pos2::new(rect.left() + 28.0, y),
@@ -494,7 +494,7 @@ pub fn eq_editor_ui(
         let x = freq_to_x(f);
         painter.line_segment(
             [Pos2::new(x, rect.top() + 14.0), Pos2::new(x, rect.bottom() - 18.0)],
-            Stroke::new(0.8, grid_col),
+            Stroke::new(0.8_f32, grid_col),
         );
         painter.text(
             Pos2::new(x, rect.bottom() - 8.0),
@@ -523,7 +523,7 @@ pub fn eq_editor_ui(
     } else {
         tokens.text_weak
     };
-    painter.add(egui::Shape::line(pts, Stroke::new(2.0, curve_col)));
+    painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, curve_col)));
 
     // Drag / scroll interaction on nearest band node
     let drag_id = ui.make_persistent_id("eq_drag_band");
@@ -553,7 +553,6 @@ pub fn eq_editor_ui(
             }
         }
     } else if response.drag_stopped() {
-        active_drag = None;
         ui.data_mut(|d| d.remove::<Option<usize>>(drag_id));
     }
 
@@ -589,7 +588,7 @@ pub fn eq_editor_ui(
         let p = Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db));
         let col = band_colors[idx % band_colors.len()];
         painter.circle_filled(p, 7.0, col);
-        painter.circle_stroke(p, 7.0, Stroke::new(1.5, Color32::WHITE));
+        painter.circle_stroke(p, 7.0, Stroke::new(1.5_f32, Color32::WHITE));
         painter.text(
             p,
             Align2::CENTER_CENTER,
@@ -606,7 +605,7 @@ pub fn eq_editor_ui(
         for (idx, b) in bands.iter_mut().enumerate() {
             egui::Frame::new()
                 .fill(tokens.bg_strip)
-                .stroke(Stroke::new(1.0, tokens.border))
+                .stroke(Stroke::new(1.0_f32, tokens.border))
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::same(7))
                 .show(ui, |ui| {
@@ -764,7 +763,7 @@ pub fn empty_section_placeholder(ui: &mut Ui, width: f32, height: f32, tokens: T
     painter.rect_stroke(
         rect,
         CornerRadius::same(10),
-        Stroke::new(1.0, tokens.border),
+        Stroke::new(1.0_f32, tokens.border),
         StrokeKind::Inside,
     );
     painter.text(

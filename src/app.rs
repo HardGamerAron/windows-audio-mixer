@@ -81,7 +81,7 @@ impl MixerApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.bg_strip)
-                    .stroke(Stroke::new(1.0, tokens.border))
+                    .stroke(Stroke::new(1.0_f32, tokens.border))
                     .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {
@@ -158,7 +158,7 @@ impl MixerApp {
         if let Some(err) = &self.engine.last_error {
             egui::Frame::new()
                 .fill(Color32::from_rgba_unmultiplied(239, 68, 68, 36))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(0xef, 0x44, 0x44)))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0xef, 0x44, 0x44)))
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::symmetric(10, 6))
                 .show(ui, |ui| {
@@ -285,7 +285,7 @@ impl MixerApp {
                                             egui::Frame::new()
                                                 .fill(tokens.bg_strip)
                                                 .stroke(Stroke::new(
-                                                    1.0,
+                                                    1.0_f32,
                                                     if peak > 0.02 && !muted && !dimmed {
                                                         rgba([0x2e, 0xe6, 0xa6], 115)
                                                     } else {
@@ -856,7 +856,7 @@ impl MixerApp {
 
             egui::Frame::new()
                 .fill(tokens.bg_strip)
-                .stroke(Stroke::new(1.0, tokens.border))
+                .stroke(Stroke::new(1.0_f32, tokens.border))
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
@@ -1061,7 +1061,7 @@ fn draw_output_strip(
     egui::Frame::new()
         .fill(crate::ui_widgets::blend(tokens.bg_strip, accent, 0.05))
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             rgba(
                 color_rgb,
                 if peak > 0.02 && !bus.mute { 235 } else { 155 },

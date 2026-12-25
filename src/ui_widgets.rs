@@ -1,8 +1,8 @@
 use crate::dsp::eq_response_db;
 use crate::model::{db_to_norm, gain_to_db, norm_to_db, EqBand, FilterKind};
-use egui::{
-    Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
-    Ui, Vec2,
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2,
 };
 
 #[derive(Clone, Copy)]

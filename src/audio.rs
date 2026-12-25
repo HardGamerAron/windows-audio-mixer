@@ -375,7 +375,7 @@ impl AudioEngine {
         let mut in_peaks: Vec<f32> = vec![0.0; input_states.len()];
         let mut bus_peaks: Vec<f32> = vec![0.0; bus_states.len()];
 
-        let mut mix_block = move |frames: usize, write_sample: &mut dyn FnMut(usize, f32, f32)| {
+        let mix_block = move |frames: usize, write_sample: &mut dyn FnMut(usize, f32, f32)| {
             // Non-blocking snapshot check — never stalls real-time audio
             if let Ok(guard) = live_params.try_lock() {
                 if guard.version != cached_version

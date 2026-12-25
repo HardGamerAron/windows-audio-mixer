@@ -1040,12 +1040,13 @@ pub fn eq_editor_ui(
         let bot_fill = curve_col.linear_multiply(0.02);
         let mut mesh = egui::Mesh::default();
         for w in pts.windows(2) {
-            let i0 = mesh.colored_vertex(w[0], top_fill);
-            let i1 = mesh.colored_vertex(w[1], top_fill);
-            let i2 = mesh.colored_vertex(Pos2::new(w[0].x, y0), bot_fill);
-            let i3 = mesh.colored_vertex(Pos2::new(w[1].x, y0), bot_fill);
-            mesh.add_triangle(i0, i1, i2);
-            mesh.add_triangle(i1, i3, i2);
+            let base = mesh.vertices.len() as u32;
+            mesh.colored_vertex(w[0], top_fill);
+            mesh.colored_vertex(w[1], top_fill);
+            mesh.colored_vertex(Pos2::new(w[0].x, y0), bot_fill);
+            mesh.colored_vertex(Pos2::new(w[1].x, y0), bot_fill);
+            mesh.add_triangle(base, base + 1, base + 2);
+            mesh.add_triangle(base + 1, base + 3, base + 2);
         }
         painter.add(egui::Shape::mesh(mesh));
     }

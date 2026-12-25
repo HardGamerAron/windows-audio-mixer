@@ -188,65 +188,111 @@ pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-/// Soft ambient blurred radial glow backdrop behind translucent frosted-glass strips.
-/// Zero shaders, zero textures, zero idle GPU repaints.
-pub fn paint_glass_backdrop(painter: &egui::Painter, rect: Rect, tokens: ThemeTokens, enabled: bool) {
-    if !tokens.is_glass || !enabled {
-        return;
-    }
-    let w = rect.width().max(400.0);
-    let h = rect.height().max(300.0);
-    let alpha_scale = if tokens.dark { 1.0_f32 } else { 1.35_f32 };
+/// Generates a seamless Gaussian-blurred ambient backdrop texture (cached once per skin).
+/// Rendered with `TextureOptions::LINEAR`, giving velvety soft blur with zero concentric rings.
+pub fn build_glass_backdrop_image(tokens: ThemeTokens) -> egui::ColorImage {
+    const W: usize = 192;
+    const H: usize = 108;
+    let mut pixels = Vec::with_capacity(W * H);
 
-    let orbs: [(Pos2, f32, [u8; 3], f32); 3] = [
-        (
-            Pos2::new(rect.left() + w * 0.16, rect.top() + h * 0.18),
-            w.max(h) * 0.36,
-            tokens.ambient_a,
-            10.0 * alpha_scale,
-        ),
-        (
-            Pos2::new(rect.left() + w * 0.54, rect.top() + h * 0.82),
-            w.max(h) * 0.34,
-            tokens.ambient_b,
-            9.0 * alpha_scale,
-        ),
-        (
-            Pos2::new(rect.left() + w * 0.88, rect.top() + h * 0.24),
-            w.max(h) * 0.32,
-            tokens.ambient_c,
-            11.0 * alpha_scale,
-        ),
-    ];
+    let br = tokens.bg_window.r() as f32;
+    let bg = tokens.bg_window.g() as f32;
+    let bb = tokens.bg_window.b() as f32;
 
-    for (center, radius, color, base_a) in orbs {
-        for layer in 0..5 {
-            let t = 1.0 - (layer as f32 * 0.18);
-            let a = (base_a * (0.45 + layer as f32 * 0.18)).round().clamp(1.0, 28.0) as u8;
-            painter.circle_filled(center, radius * t, rgba(color, a));
+    let orbs: [(f32, f32, f32, f32, [u8; 3], f32); 3] = if tokens.dark {
+        [
+            (0.14, 0.22, 0.28, 0.44, tokens.ambient_a, 0.19),
+            (0.50, 0.86, 0.31, 0.44, tokens.ambient_b, 0.17),
+            (0.88, 0.26, 0.29, 0.45, tokens.ambient_c, 0.20),
+        ]
+    } else {
+        [
+            (0.14, 0.22, 0.30, 0.46, tokens.ambient_a, 0.22),
+            (0.52, 0.86, 0.32, 0.46, tokens.ambient_b, 0.20),
+            (0.88, 0.24, 0.30, 0.46, tokens.ambient_c, 0.22),
+        ]
+    };
+
+    for y in 0..H {
+        let v = (y as f32 + 0.5) / H as f32;
+        for x in 0..W {
+            let u = (x as f32 + 0.5) / W as f32;
+
+            let mut r = br;
+            let mut g = bg;
+            let mut b = bb;
+
+            for &(cx, cy, sx, sy, col, strength) in &orbs {
+                let dx = (u - cx) / sx;
+                let dy = (v - cy) / sy;
+                let w = (-0.5 * (dx * dx + dy * dy)).exp() * strength;
+                r += (col[0] as f32 - r) * w;
+                g += (col[1] as f32 - g) * w;
+                b += (col[2] as f32 - b) * w;
+            }
+
+            // Tiny deterministic dither to eliminate 8-bit gradient banding on dark monitors
+            let mut h = (x as u32).wrapping_mul(374_761_393)
+                ^ (y as u32).wrapping_mul(668_265_263);
+            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+            let dither = ((h & 0xff) as f32 / 255.0 - 0.5) * 0.9;
+
+            pixels.push(Color32::from_rgb(
+                (r + dither).round().clamp(0.0, 255.0) as u8,
+                (g + dither).round().clamp(0.0, 255.0) as u8,
+                (b + dither).round().clamp(0.0, 255.0) as u8,
+            ));
         }
+    }
+
+    egui::ColorImage {
+        size: [W, H],
+        pixels,
     }
 }
 
-/// Subtle beveled glass top rim and soft upper frost sheen painted inside strips and cards.
-pub fn paint_glass_sheen(painter: &egui::Painter, rect: Rect, corner_radius: u8, tokens: ThemeTokens) {
+/// Draws the cached smooth Gaussian-blurred backdrop texture across `rect` (1 quad, zero idle cost).
+pub fn paint_glass_backdrop_texture(
+    painter: &egui::Painter,
+    rect: Rect,
+    texture: &egui::TextureHandle,
+) {
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    painter.image(texture.id(), rect, uv, Color32::WHITE);
+}
+
+/// Smooth vertical frost sheen and subtle beveled specular top rim on strips and cards.
+pub fn paint_glass_sheen(
+    painter: &egui::Painter,
+    rect: Rect,
+    corner_radius: u8,
+    tokens: ThemeTokens,
+) {
     if !tokens.is_glass {
         return;
     }
-    let sheen_h = (rect.height() * 0.22).clamp(16.0, 56.0);
-    let sheen_rect = Rect::from_min_max(
-        Pos2::new(rect.left() + 1.0, rect.top() + 1.0),
-        Pos2::new(rect.right() - 1.0, (rect.top() + sheen_h).min(rect.bottom() - 1.0)),
-    );
-    painter.rect_filled(sheen_rect, CornerRadius::same(corner_radius), tokens.glass_sheen);
+    let pad = (corner_radius as f32 * 0.65).max(3.0);
+    let sheen_h = (rect.height() * 0.24).clamp(18.0, 72.0);
+    let top_y = rect.top() + 1.0;
+    let bot_y = (top_y + sheen_h).min(rect.bottom() - 2.0);
+    let left_x = rect.left() + pad;
+    let right_x = rect.right() - pad;
 
-    let pad = (corner_radius as f32 * 0.8).max(4.0);
-    if rect.width() > pad * 2.5 {
+    if right_x > left_x + 4.0 && bot_y > top_y + 2.0 {
+        let mut mesh = egui::Mesh::default();
+        let top_col = tokens.glass_sheen;
+        let bot_col = Color32::TRANSPARENT;
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(Pos2::new(left_x, top_y), top_col);
+        mesh.colored_vertex(Pos2::new(right_x, top_y), top_col);
+        mesh.colored_vertex(Pos2::new(left_x, bot_y), bot_col);
+        mesh.colored_vertex(Pos2::new(right_x, bot_y), bot_col);
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base + 1, base + 3, base + 2);
+        painter.add(egui::Shape::mesh(mesh));
+
         painter.line_segment(
-            [
-                Pos2::new(rect.left() + pad, rect.top() + 1.0),
-                Pos2::new(rect.right() - pad, rect.top() + 1.0),
-            ],
+            [Pos2::new(left_x + 2.0, top_y), Pos2::new(right_x - 2.0, top_y)],
             Stroke::new(1.0_f32, tokens.specular_top),
         );
     }
@@ -1354,3 +1400,310 @@ pub fn empty_section_placeholder(ui: &mut Ui, width: f32, height: f32, tokens: T
         tokens.text_weak.linear_multiply(0.5),
     );
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WinBtnKind {
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
+
+/// Crisp vector-painted frameless window caption button (Minimize, Maximize, Restore, Close).
+pub fn window_control_button(
+    ui: &mut Ui,
+    kind: WinBtnKind,
+    tooltip: &str,
+    tokens: ThemeTokens,
+) -> Response {
+    let w = 42.0;
+    let h = 38.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
+
+    let (bg, icon_col) = if kind == WinBtnKind::Close {
+        if pressed {
+            (Color32::from_rgb(0xc4, 0x1e, 0x2a), Color32::WHITE)
+        } else if hovered {
+            (Color32::from_rgb(0xe8, 0x11, 0x23), Color32::WHITE)
+        } else {
+            (Color32::TRANSPARENT, tokens.text_mid)
+        }
+    } else if pressed {
+        (
+            if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 34)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 28)
+            },
+            tokens.text_strong,
+        )
+    } else if hovered {
+        (
+            if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 20)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 16)
+            },
+            tokens.text_strong,
+        )
+    } else {
+        (Color32::TRANSPARENT, tokens.text_mid)
+    };
+
+    if bg != Color32::TRANSPARENT {
+        painter.rect_filled(rect, CornerRadius::ZERO, bg);
+    }
+
+    let c = rect.center();
+    let stroke = Stroke::new(1.15_f32, icon_col);
+    match kind {
+        WinBtnKind::Minimize => {
+            painter.line_segment(
+                [Pos2::new(c.x - 5.0, c.y + 0.5), Pos2::new(c.x + 5.0, c.y + 0.5)],
+                stroke,
+            );
+        }
+        WinBtnKind::Maximize => {
+            let box_r = Rect::from_center_size(c, Vec2::new(9.5, 9.5));
+            painter.rect_stroke(box_r, CornerRadius::ZERO, stroke, StrokeKind::Middle);
+        }
+        WinBtnKind::Restore => {
+            // Back overlapping square (top-right offset)
+            let bx = c.x + 1.5;
+            let by = c.y - 1.5;
+            painter.line_segment(
+                [Pos2::new(bx - 3.5, by - 4.0), Pos2::new(bx + 4.0, by - 4.0)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(bx + 4.0, by - 4.0), Pos2::new(bx + 4.0, by + 3.5)],
+                stroke,
+            );
+            // Front square (bottom-left offset)
+            let front = Rect::from_center_size(Pos2::new(c.x - 1.2, c.y + 1.2), Vec2::new(7.8, 7.8));
+            painter.rect_stroke(front, CornerRadius::ZERO, stroke, StrokeKind::Middle);
+        }
+        WinBtnKind::Close => {
+            let d = 4.6_f32;
+            painter.line_segment(
+                [Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(c.x + d, c.y - d), Pos2::new(c.x - d, c.y + d)],
+                stroke,
+            );
+        }
+    }
+
+    response.on_hover_text(tooltip)
+}
+
+/// Thin vector-drawn settings gear button matching the studio title bar chrome.
+pub fn settings_gear_button(
+    ui: &mut Ui,
+    active: bool,
+    tooltip: &str,
+    tokens: ThemeTokens,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+
+    if active {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(6),
+            blend(tokens.bg_topbar, tokens.accent_mint, 0.16),
+        );
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(6),
+            Stroke::new(1.0_f32, tokens.accent_mint.linear_multiply(0.55)),
+            StrokeKind::Inside,
+        );
+    } else if hovered {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(6),
+            if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 12)
+            },
+        );
+    }
+
+    let col = if active {
+        tokens.accent_mint
+    } else if hovered {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+
+    let c = rect.center();
+    let stroke = Stroke::new(1.25_f32, col);
+    painter.circle_stroke(c, 4.6, stroke);
+    painter.circle_stroke(c, 2.0, Stroke::new(1.15_f32, col));
+    for i in 0..8 {
+        let ang = (i as f32) * (std::f32::consts::TAU / 8.0);
+        let dir = Vec2::new(ang.cos(), ang.sin());
+        painter.line_segment([c + dir * 4.8, c + dir * 7.2], Stroke::new(1.55_f32, col));
+    }
+
+    response.on_hover_text(tooltip)
+}
+
+/// Compact vector-drawn sun / moon theme toggle button for the frameless title bar.
+pub fn theme_toggle_icon_button(
+    ui: &mut Ui,
+    is_dark: bool,
+    tooltip: &str,
+    tokens: ThemeTokens,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+
+    let hover_bg = if tokens.dark {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+    } else {
+        Color32::from_rgba_unmultiplied(15, 23, 42, 12)
+    };
+    if hovered {
+        painter.rect_filled(rect, CornerRadius::same(6), hover_bg);
+    }
+
+    let col = if hovered {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+    let c = rect.center();
+
+    if is_dark {
+        // Sun icon (switches to light)
+        painter.circle_stroke(c, 3.3, Stroke::new(1.2_f32, col));
+        for i in 0..8 {
+            let ang = (i as f32) * (std::f32::consts::TAU / 8.0);
+            let dir = Vec2::new(ang.cos(), ang.sin());
+            painter.line_segment([c + dir * 5.2, c + dir * 6.9], Stroke::new(1.15_f32, col));
+        }
+    } else {
+        // Vector crescent moon outline (clean over translucent frosted backgrounds)
+        let mut pts = Vec::with_capacity(20);
+        for i in 0..=11 {
+            let t = i as f32 / 11.0;
+            let ang = -0.75 + t * (std::f32::consts::PI * 1.48);
+            pts.push(c + Vec2::new(ang.cos(), ang.sin()) * 5.2);
+        }
+        for i in (0..=8).rev() {
+            let t = i as f32 / 8.0;
+            let ang = -0.55 + t * (std::f32::consts::PI * 1.15);
+            pts.push(Pos2::new(c.x + 2.4, c.y - 1.2) + Vec2::new(ang.cos(), ang.sin()) * 4.2);
+        }
+        painter.add(egui::Shape::closed_line(pts, Stroke::new(1.25_f32, col)));
+    }
+
+    response.on_hover_text(tooltip)
+}
+
+/// Sleek borderless monospace telemetry button in the custom header bar
+/// (e.g. `MASTER CLOCK ⌄`, `HW 10.7 MS`, `BUS 11.2 MS`, `● ONLINE`).
+#[allow(clippy::too_many_arguments)]
+pub fn header_telemetry_button(
+    ui: &mut Ui,
+    text: &str,
+    has_chevron: bool,
+    status_dot: Option<Color32>,
+    active: bool,
+    text_color: Color32,
+    tokens: ThemeTokens,
+) -> Response {
+    let font = FontId::monospace(10.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), text_color);
+    let dot_w = if status_dot.is_some() { 13.0 } else { 0.0 };
+    let chev_w = if has_chevron { 14.0 } else { 0.0 };
+    let pad_x = 7.0;
+    let w = (galley.size().x + dot_w + chev_w + pad_x * 2.0).max(28.0);
+    let h = 24.0;
+
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+
+    if active {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(5),
+            if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 16)
+            },
+        );
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(5),
+            Stroke::new(1.0_f32, tokens.border),
+            StrokeKind::Inside,
+        );
+    } else if hovered {
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(5),
+            if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 11)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 10)
+            },
+        );
+    }
+
+    let mut x = rect.left() + pad_x;
+    let cy = rect.center().y;
+    if let Some(dot_col) = status_dot {
+        // Subtle glow ring behind the online indicator dot
+        painter.circle_filled(Pos2::new(x + 3.5, cy), 5.6, dot_col.linear_multiply(0.18));
+        painter.circle_filled(Pos2::new(x + 3.5, cy), 3.3, dot_col);
+        x += dot_w;
+    }
+
+    let fg = if active || hovered {
+        tokens.text_strong
+    } else {
+        text_color
+    };
+    painter.text(Pos2::new(x, cy), Align2::LEFT_CENTER, text, font, fg);
+    x += galley.size().x;
+
+    if has_chevron {
+        let cx = x + 8.0;
+        let chev_stroke = Stroke::new(1.25_f32, fg.linear_multiply(0.85));
+        painter.line_segment(
+            [Pos2::new(cx - 3.6, cy - 1.6), Pos2::new(cx, cy + 2.0)],
+            chev_stroke,
+        );
+        painter.line_segment(
+            [Pos2::new(cx, cy + 2.0), Pos2::new(cx + 3.6, cy - 1.6)],
+            chev_stroke,
+        );
+    }
+
+    response
+}
+
+/// Subtle middle-dot separator (`·`) used between header telemetry readouts.
+pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 24.0), Sense::hover());
+    ui.painter().circle_filled(
+        rect.center(),
+        1.1,
+        tokens.text_weak.linear_multiply(0.55),
+    );
+}
+

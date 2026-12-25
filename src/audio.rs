@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct DeviceEntry {
@@ -139,6 +140,10 @@ pub struct AudioEngine {
     pub running_flag: Arc<AtomicBool>,
     pub active_sample_rate: u32,
     pub active_buffer_size: u32,
+    /// Measured EMA audio callback period in ms (stored as f32 bits, lock-free)
+    pub callback_period_ms: Arc<AtomicU32>,
+    /// Measured EMA DSP execution duration per callback in ms (stored as f32 bits, lock-free)
+    pub dsp_ms: Arc<AtomicU32>,
     pub last_error: Option<String>,
     live_params: Arc<Mutex<LiveParams>>,
     streams: Vec<Stream>,
@@ -155,6 +160,8 @@ impl AudioEngine {
             running_flag: Arc::new(AtomicBool::new(false)),
             active_sample_rate: 48_000,
             active_buffer_size: 256,
+            callback_period_ms: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
+            dsp_ms: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
             last_error: None,
             live_params: Arc::new(Mutex::new(LiveParams::default())),
             streams: Vec::new(),
@@ -162,6 +169,27 @@ impl AudioEngine {
         };
         engine.refresh_devices();
         engine
+    }
+
+    pub fn nominal_buffer_ms(&self) -> f32 {
+        if self.active_sample_rate > 0 {
+            (self.active_buffer_size as f32 / self.active_sample_rate as f32) * 1000.0
+        } else {
+            0.0
+        }
+    }
+
+    pub fn measured_engine_ms(&self) -> f32 {
+        let period = f32::from_bits(self.callback_period_ms.load(Ordering::Relaxed));
+        if period > 0.05 {
+            period
+        } else {
+            self.nominal_buffer_ms()
+        }
+    }
+
+    pub fn measured_dsp_ms(&self) -> f32 {
+        f32::from_bits(self.dsp_ms.load(Ordering::Relaxed))
     }
 
     pub fn refresh_devices(&mut self) {
@@ -270,6 +298,9 @@ impl AudioEngine {
         self.streams.clear();
         self.running = false;
         self.running_flag.store(false, Ordering::Relaxed);
+        self.callback_period_ms
+            .store(0.0_f32.to_bits(), Ordering::Relaxed);
+        self.dsp_ms.store(0.0_f32.to_bits(), Ordering::Relaxed);
         self.meters.clear_all();
     }
 
@@ -430,6 +461,9 @@ impl AudioEngine {
 
         let live_params = self.live_params.clone();
         let global_max_peak = self.meters.global_max_peak.clone();
+        let cb_period_atom = self.callback_period_ms.clone();
+        let dsp_ms_atom = self.dsp_ms.clone();
+        let mut last_cb_start: Option<Instant> = None;
         let mut cached_params = live_params.lock().unwrap().clone();
         let mut cached_version = cached_params.version;
         let primary_hw_idx = cfg.outputs.iter().position(|b| !b.is_virtual);
@@ -439,6 +473,19 @@ impl AudioEngine {
         let mut bus_peaks: Vec<f32> = vec![0.0; bus_states.len()];
 
         let mix_block = move |frames: usize, write_sample: &mut dyn FnMut(usize, f32, f32)| {
+            let cb_now = Instant::now();
+            if let Some(prev_t) = last_cb_start {
+                let dt_ms = (cb_now.duration_since(prev_t).as_secs_f32() * 1000.0).clamp(0.1, 500.0);
+                let prev_ms = f32::from_bits(cb_period_atom.load(Ordering::Relaxed));
+                let next_ms = if prev_ms > 0.05 {
+                    prev_ms * 0.85 + dt_ms * 0.15
+                } else {
+                    dt_ms
+                };
+                cb_period_atom.store(next_ms.to_bits(), Ordering::Relaxed);
+            }
+            last_cb_start = Some(cb_now);
+
             // Non-blocking snapshot check — never stalls real-time audio
             if let Ok(guard) = live_params.try_lock() {
                 if guard.version != cached_version
@@ -600,6 +647,15 @@ impl AudioEngine {
                 }
             }
             global_max_peak.store(global_max.to_bits(), Ordering::Relaxed);
+
+            let elapsed_ms = (cb_now.elapsed().as_secs_f32() * 1000.0).clamp(0.0, 200.0);
+            let prev_dsp = f32::from_bits(dsp_ms_atom.load(Ordering::Relaxed));
+            let next_dsp = if prev_dsp > 0.001 {
+                prev_dsp * 0.80 + elapsed_ms * 0.20
+            } else {
+                elapsed_ms
+            };
+            dsp_ms_atom.store(next_dsp.to_bits(), Ordering::Relaxed);
         };
 
         let err_out = |err| {

@@ -6,13 +6,15 @@ use crate::model::{
     VIRTUAL_SILENT_ID,
 };
 use crate::ui_widgets::{
-    blend, bottom_eq_pill, empty_section_placeholder, eq_editor_ui, eq_stats_button,
-    fx_patch_button, paint_glass_backdrop, paint_glass_sheen, pill_action_button, rgb, rgba,
-    section_divider_handle, section_header_stepper, send_pill_button, skin_swatch_card,
-    strip_resize_edge, studio_fader, subtle_close_button, top_tab_pill, truncate_chars,
-    ThemeTokens,
+    blend, bottom_eq_pill, build_glass_backdrop_image, empty_section_placeholder, eq_editor_ui,
+    eq_stats_button, fx_patch_button, header_sep_dot, header_telemetry_button,
+    paint_glass_backdrop_texture, paint_glass_sheen, pill_action_button, rgb, rgba,
+    section_divider_handle, section_header_stepper, send_pill_button, settings_gear_button,
+    skin_swatch_card, strip_resize_edge, studio_fader, subtle_close_button,
+    theme_toggle_icon_button, top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
+    WinBtnKind,
 };
-use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Stroke, StrokeKind, Vec2};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +23,14 @@ use std::time::{Duration, Instant};
 enum ActiveTab {
     Mixer,
     Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeaderPopup {
+    None,
+    Clock,
+    HwLatency,
+    BusLatency,
 }
 
 #[derive(Clone)]
@@ -39,12 +49,15 @@ pub struct MixerApp {
     config: AppConfig,
     engine: crate::audio::AudioEngine,
     tab: ActiveTab,
+    header_popup: HeaderPopup,
+    popup_anchor_x: f32,
     modal: Option<ModalTarget>,
     pending_delete: Option<PendingDelete>,
     dirty_since: Option<Instant>,
     watcher_stop: Arc<AtomicBool>,
     smart_idle_flag: Arc<AtomicBool>,
     meter_fps_flag: Arc<AtomicU32>,
+    backdrop_cache: Option<(Skin, egui::TextureHandle)>,
 }
 
 impl MixerApp {
@@ -108,12 +121,15 @@ impl MixerApp {
             config,
             engine,
             tab: ActiveTab::Mixer,
+            header_popup: HeaderPopup::None,
+            popup_anchor_x: 120.0,
             modal: None,
             pending_delete: None,
             dirty_since: None,
             watcher_stop,
             smart_idle_flag,
             meter_fps_flag,
+            backdrop_cache: None,
         }
     }
 
@@ -154,82 +170,367 @@ impl MixerApp {
         }
     }
 
+    fn compute_latency_stats(&self) -> (f32, f32, f32, f32, f32, Vec<(String, f32)>, Vec<(String, f32)>) {
+        let live = self.engine.running;
+        let engine_ms = if live {
+            self.engine.measured_engine_ms()
+        } else {
+            0.0
+        };
+        let output_ms = if live {
+            self.engine.nominal_buffer_ms()
+        } else {
+            0.0
+        };
+        let dsp_ms = if live {
+            self.engine.measured_dsp_ms()
+        } else {
+            0.0
+        };
+
+        let hw_rows: Vec<(String, f32)> = self
+            .config
+            .hardware_indices()
+            .into_iter()
+            .map(|idx| {
+                let b = &self.config.outputs[idx];
+                let ms = if live { engine_ms + output_ms } else { 0.0 };
+                (b.label.clone(), ms)
+            })
+            .collect();
+        let hw_total_ms = if live { engine_ms + output_ms } else { 0.0 };
+
+        let bus_rows: Vec<(String, f32)> = self
+            .config
+            .virtual_indices()
+            .into_iter()
+            .map(|idx| {
+                let b = &self.config.outputs[idx];
+                let has_fx = b.eq_enabled
+                    || self
+                        .config
+                        .inputs
+                        .iter()
+                        .any(|ch| ch.use_fx && ch.output_ids.iter().any(|id| id == &b.id));
+                let fx_part = if has_fx { dsp_ms } else { 0.0 };
+                let ms = if live {
+                    engine_ms + fx_part + output_ms
+                } else {
+                    0.0
+                };
+                (b.label.clone(), ms)
+            })
+            .collect();
+        let bus_total_ms = bus_rows
+            .iter()
+            .map(|(_, ms)| *ms)
+            .fold(if live { engine_ms + output_ms } else { 0.0 }, f32::max);
+        let bus_fx_ms = if live {
+            (bus_total_ms - engine_ms - output_ms).max(0.0)
+        } else {
+            0.0
+        };
+
+        (
+            engine_ms,
+            output_ms,
+            bus_fx_ms,
+            hw_total_ms,
+            bus_total_ms,
+            hw_rows,
+            bus_rows,
+        )
+    }
+
+    fn handle_window_resize(&self, ctx: &egui::Context) {
+        let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        if is_maximized || self.modal.is_some() || self.pending_delete.is_some() {
+            return;
+        }
+        let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+            return;
+        };
+        let rect = ctx.screen_rect();
+        let edge = 4.0_f32;
+        let corner = 10.0_f32;
+
+        // Avoid interfering with top-right window control buttons
+        let in_caption_btns = pos.y < rect.top() + 38.0 && pos.x > rect.right() - 132.0;
+        let near_left = pos.x <= rect.left() + edge;
+        let near_right = pos.x >= rect.right() - edge;
+        let near_top = pos.y <= rect.top() + 3.0 && !in_caption_btns;
+        let near_bottom = pos.y >= rect.bottom() - edge;
+
+        let dir = if pos.x <= rect.left() + corner && pos.y <= rect.top() + corner && !in_caption_btns
+        {
+            if near_left || near_top {
+                Some(egui::ResizeDirection::NorthWest)
+            } else {
+                None
+            }
+        } else if pos.x >= rect.right() - corner && pos.y >= rect.bottom() - corner {
+            Some(egui::ResizeDirection::SouthEast)
+        } else if pos.x <= rect.left() + corner && pos.y >= rect.bottom() - corner {
+            Some(egui::ResizeDirection::SouthWest)
+        } else if pos.x >= rect.right() - corner && pos.y <= rect.top() + 3.0 {
+            Some(egui::ResizeDirection::NorthEast)
+        } else if near_left {
+            Some(egui::ResizeDirection::West)
+        } else if near_right && !in_caption_btns {
+            Some(egui::ResizeDirection::East)
+        } else if near_top {
+            Some(egui::ResizeDirection::North)
+        } else if near_bottom {
+            Some(egui::ResizeDirection::South)
+        } else {
+            None
+        };
+
+        if let Some(d) = dir {
+            let icon = match d {
+                egui::ResizeDirection::North | egui::ResizeDirection::South => {
+                    egui::CursorIcon::ResizeVertical
+                }
+                egui::ResizeDirection::East | egui::ResizeDirection::West => {
+                    egui::CursorIcon::ResizeHorizontal
+                }
+                egui::ResizeDirection::NorthWest | egui::ResizeDirection::SouthEast => {
+                    egui::CursorIcon::ResizeNwSe
+                }
+                egui::ResizeDirection::NorthEast | egui::ResizeDirection::SouthWest => {
+                    egui::CursorIcon::ResizeNeSw
+                }
+            };
+            ctx.set_cursor_icon(icon);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+            }
+        }
+    }
+
     fn draw_top_bar(&mut self, ctx: &egui::Context, tr: &Strings, tokens: ThemeTokens) {
-        egui::TopBottomPanel::top("top_nav")
-            .exact_height(42.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(tokens.bg_topbar)
-                    .stroke(Stroke::new(1.0_f32, tokens.border_soft))
-                    .inner_margin(Margin::symmetric(12, 7)),
-            )
+        let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let live = self.engine.running;
+        let (_engine_ms, _output_ms, _bus_fx_ms, hw_total_ms, bus_total_ms, _hw_rows, _bus_rows) =
+            self.compute_latency_stats();
+
+        let panel_resp = egui::TopBottomPanel::top("top_nav")
+            .exact_height(38.0)
+            .frame(egui::Frame::new().fill(tokens.bg_topbar).inner_margin(Margin::ZERO))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.add_space(10.0);
 
                     if top_tab_pill(ui, tr.tab_mixer, self.tab == ActiveTab::Mixer, tokens)
                         .clicked()
                     {
                         self.tab = ActiveTab::Mixer;
-                    }
-                    if top_tab_pill(ui, tr.tab_settings, self.tab == ActiveTab::Settings, tokens)
-                        .clicked()
-                    {
-                        self.tab = ActiveTab::Settings;
+                        self.header_popup = HeaderPopup::None;
                     }
 
                     ui.add_space(8.0);
+                    let (sep_r, _) =
+                        ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(sep_r, CornerRadius::ZERO, tokens.border_soft);
+                    ui.add_space(8.0);
 
-                    let live = self.engine.running;
-                    let dot_col = if live {
+                    // ---- MASTER CLOCK ⌄ · 48 KHZ · HW XX.X MS   BUS XX.X MS · ● ONLINE ----
+                    let clock_resp = header_telemetry_button(
+                        ui,
+                        tr.master_clock,
+                        true,
+                        None,
+                        self.header_popup == HeaderPopup::Clock,
+                        tokens.text_mid,
+                        tokens,
+                    );
+                    if clock_resp.clicked() {
+                        if self.header_popup == HeaderPopup::Clock {
+                            self.header_popup = HeaderPopup::None;
+                        } else {
+                            self.header_popup = HeaderPopup::Clock;
+                            self.popup_anchor_x = clock_resp.rect.left();
+                        }
+                    }
+
+                    header_sep_dot(ui, tokens);
+
+                    let sr_hz = self.engine.active_sample_rate;
+                    let sr_txt = if sr_hz % 1000 == 0 {
+                        format!("{} KHZ", sr_hz / 1000)
+                    } else {
+                        format!("{:.1} KHZ", sr_hz as f32 / 1000.0)
+                    };
+                    let sr_resp = header_telemetry_button(
+                        ui,
+                        &sr_txt,
+                        false,
+                        None,
+                        false,
+                        tokens.text_strong,
+                        tokens,
+                    );
+                    if sr_resp.clicked() {
+                        if self.header_popup == HeaderPopup::Clock {
+                            self.header_popup = HeaderPopup::None;
+                        } else {
+                            self.header_popup = HeaderPopup::Clock;
+                            self.popup_anchor_x = clock_resp.rect.left();
+                        }
+                    }
+
+                    header_sep_dot(ui, tokens);
+
+                    let hw_txt = if live {
+                        format!("{} {hw_total_ms:.1} MS", tr.hw_label)
+                    } else {
+                        format!("{} — MS", tr.hw_label)
+                    };
+                    let hw_resp = header_telemetry_button(
+                        ui,
+                        &hw_txt,
+                        false,
+                        None,
+                        self.header_popup == HeaderPopup::HwLatency,
+                        if live {
+                            tokens.text_strong
+                        } else {
+                            tokens.text_weak
+                        },
+                        tokens,
+                    );
+                    if hw_resp.clicked() {
+                        if self.header_popup == HeaderPopup::HwLatency {
+                            self.header_popup = HeaderPopup::None;
+                        } else {
+                            self.header_popup = HeaderPopup::HwLatency;
+                            self.popup_anchor_x = hw_resp.rect.left();
+                        }
+                    }
+
+                    ui.add_space(4.0);
+
+                    let bus_txt = if live {
+                        format!("{} {bus_total_ms:.1} MS", tr.bus_label)
+                    } else {
+                        format!("{} — MS", tr.bus_label)
+                    };
+                    let bus_resp = header_telemetry_button(
+                        ui,
+                        &bus_txt,
+                        false,
+                        None,
+                        self.header_popup == HeaderPopup::BusLatency,
+                        if live {
+                            tokens.text_strong
+                        } else {
+                            tokens.text_weak
+                        },
+                        tokens,
+                    );
+                    if bus_resp.clicked() {
+                        if self.header_popup == HeaderPopup::BusLatency {
+                            self.header_popup = HeaderPopup::None;
+                        } else {
+                            self.header_popup = HeaderPopup::BusLatency;
+                            self.popup_anchor_x = bus_resp.rect.left();
+                        }
+                    }
+
+                    header_sep_dot(ui, tokens);
+
+                    let status_col = if live {
                         tokens.accent_mint
                     } else {
                         tokens.text_weak
                     };
-                    let (dot_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(8.0, 8.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot_rect.center(), 3.4, dot_col);
-
-                    let status_text = if live {
-                        let sr_khz = self.engine.active_sample_rate as f32 / 1000.0;
-                        let buf = self.engine.active_buffer_size;
-                        let lat_ms = if self.engine.active_sample_rate > 0 {
-                            (buf as f32 / self.engine.active_sample_rate as f32) * 1000.0
+                    let status_lbl = if live { tr.online } else { tr.offline };
+                    let status_tip = if live { tr.stop } else { tr.start };
+                    if header_telemetry_button(
+                        ui,
+                        status_lbl,
+                        false,
+                        Some(status_col),
+                        false,
+                        if live {
+                            tokens.text_strong
                         } else {
-                            0.0
-                        };
-                        format!("{sr_khz:.1} kHz · {buf} smp · {lat_ms:.1} ms · {}", tr.running)
-                    } else {
-                        tr.stopped.to_string()
-                    };
-                    ui.label(
-                        RichText::new(status_text)
-                            .monospace()
-                            .size(10.5)
-                            .color(if live { tokens.text_mid } else { tokens.text_weak }),
-                    );
+                            tokens.text_weak
+                        },
+                        tokens,
+                    )
+                    .on_hover_text(status_tip)
+                    .clicked()
+                    {
+                        if live {
+                            self.engine.stop();
+                        } else {
+                            self.engine.start(&self.config);
+                        }
+                    }
 
+                    // ---- RIGHT GROUP: Theme · Gear · | · Min · Max/Restore · Close + middle drag area ----
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.spacing_mut().item_spacing.x = 0.0;
 
-                        let theme_label = if self.config.skin.is_dark() {
-                            tr.theme_light
+                        if window_control_button(ui, WinBtnKind::Close, tr.win_close, tokens)
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        let max_kind = if is_maximized {
+                            WinBtnKind::Restore
                         } else {
-                            tr.theme_dark
+                            WinBtnKind::Maximize
                         };
-                        if pill_action_button(
+                        let max_tip = if is_maximized {
+                            tr.win_restore
+                        } else {
+                            tr.win_maximize
+                        };
+                        if window_control_button(ui, max_kind, max_tip, tokens).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+                        }
+                        if window_control_button(ui, WinBtnKind::Minimize, tr.win_minimize, tokens)
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+
+                        ui.add_space(4.0);
+                        let (rsep, _) =
+                            ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(rsep, CornerRadius::ZERO, tokens.border_soft);
+                        ui.add_space(6.0);
+
+                        if settings_gear_button(
                             ui,
-                            theme_label,
-                            56.0,
-                            24.0,
-                            false,
-                            tokens.accent_mint,
-                            Color32::BLACK,
+                            self.tab == ActiveTab::Settings,
+                            tr.tab_settings,
                             tokens,
                         )
                         .clicked()
                         {
-                            self.config.skin = if self.config.skin.is_dark() {
+                            self.tab = if self.tab == ActiveTab::Settings {
+                                ActiveTab::Mixer
+                            } else {
+                                ActiveTab::Settings
+                            };
+                            self.header_popup = HeaderPopup::None;
+                        }
+
+                        ui.add_space(2.0);
+                        let is_dark = self.config.skin.is_dark();
+                        let theme_tip = if is_dark {
+                            tr.theme_light
+                        } else {
+                            tr.theme_dark
+                        };
+                        if theme_toggle_icon_button(ui, is_dark, theme_tip, tokens).clicked() {
+                            self.config.skin = if is_dark {
                                 Skin::DaylightGlass
                             } else {
                                 Skin::StudioGlass
@@ -239,28 +540,262 @@ impl MixerApp {
                             self.mark_layout_dirty();
                         }
 
-                        let engine_btn = if live { tr.stop } else { tr.start };
-                        if pill_action_button(
-                            ui,
-                            engine_btn,
-                            62.0,
-                            24.0,
-                            live,
-                            tokens.accent_mint,
-                            Color32::from_rgb(0x04, 0x13, 0x0d),
-                            tokens,
-                        )
-                        .clicked()
-                        {
-                            if live {
-                                self.engine.stop();
-                            } else {
-                                self.engine.start(&self.config);
+                        // Empty draggable title-bar spacer filling all remaining space
+                        let drag_w = ui.available_width();
+                        if drag_w > 6.0 {
+                            let (_, drag_resp) = ui.allocate_exact_size(
+                                Vec2::new(drag_w, 38.0),
+                                egui::Sense::click_and_drag(),
+                            );
+                            if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                            }
+                            if drag_resp.double_clicked() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(
+                                    !is_maximized,
+                                ));
                             }
                         }
                     });
                 });
             });
+
+        // Subtle crisp 1px bottom hairline divider under custom title bar
+        let bar_rect = panel_resp.response.rect;
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("top_bar_hairline"),
+        ))
+        .line_segment(
+            [
+                Pos2::new(bar_rect.left(), bar_rect.bottom()),
+                Pos2::new(bar_rect.right(), bar_rect.bottom()),
+            ],
+            Stroke::new(1.0_f32, tokens.border_soft),
+        );
+    }
+
+    fn draw_header_popup(&mut self, ctx: &egui::Context, tr: &Strings, tokens: ThemeTokens) {
+        if self.header_popup == HeaderPopup::None {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.header_popup = HeaderPopup::None;
+            return;
+        }
+
+        let (engine_ms, output_ms, bus_fx_ms, hw_total_ms, bus_total_ms, hw_rows, bus_rows) =
+            self.compute_latency_stats();
+
+        let popup_w = match self.header_popup {
+            HeaderPopup::Clock => 270.0_f32,
+            HeaderPopup::HwLatency | HeaderPopup::BusLatency => 296.0_f32,
+            HeaderPopup::None => return,
+        };
+        let screen = ctx.screen_rect();
+        let x = self
+            .popup_anchor_x
+            .clamp(screen.left() + 8.0, (screen.right() - popup_w - 8.0).max(8.0));
+        let pos = Pos2::new(x, screen.top() + 42.0);
+
+        let mut restart_needed = false;
+        let area_resp = egui::Area::new(egui::Id::new("header_telemetry_popup"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                let frame_resp = egui::Frame::new()
+                    .fill(tokens.bg_card)
+                    .stroke(Stroke::new(1.0_f32, tokens.border))
+                    .corner_radius(CornerRadius::same(10))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: Color32::from_rgba_unmultiplied(0, 0, 0, if tokens.dark { 130 } else { 40 }),
+                    })
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(popup_w - 28.0);
+                        match self.header_popup {
+                            HeaderPopup::Clock => {
+                                ui.label(
+                                    RichText::new(tr.master_clock)
+                                        .monospace()
+                                        .size(10.5)
+                                        .strong()
+                                        .color(tokens.text_strong),
+                                );
+                                ui.add_space(10.0);
+
+                                ui.label(
+                                    RichText::new(tr.sample_rate)
+                                        .size(10.0)
+                                        .color(tokens.text_weak),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                                    for (val, lbl) in [
+                                        (0u32, tr.sys_default),
+                                        (44_100, "44.1 kHz"),
+                                        (48_000, "48 kHz"),
+                                        (96_000, "96 kHz"),
+                                    ] {
+                                        let active = self.config.sample_rate == val;
+                                        if pill_action_button(
+                                            ui,
+                                            lbl,
+                                            if val == 0 { 112.0 } else { 64.0 },
+                                            23.0,
+                                            active,
+                                            tokens.accent_mint,
+                                            Color32::from_rgb(0x04, 0x13, 0x0d),
+                                            tokens,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.config.sample_rate = val;
+                                            restart_needed = true;
+                                        }
+                                    }
+                                });
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(tr.buffer_size)
+                                        .size(10.0)
+                                        .color(tokens.text_weak),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                                    for (val, lbl) in [
+                                        (0u32, tr.sys_default),
+                                        (128, "128"),
+                                        (256, "256"),
+                                        (512, "512"),
+                                        (1024, "1024"),
+                                    ] {
+                                        let active = self.config.buffer_size == val;
+                                        if pill_action_button(
+                                            ui,
+                                            lbl,
+                                            if val == 0 { 112.0 } else { 52.0 },
+                                            23.0,
+                                            active,
+                                            tokens.accent_mint,
+                                            Color32::from_rgb(0x04, 0x13, 0x0d),
+                                            tokens,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.config.buffer_size = val;
+                                            restart_needed = true;
+                                        }
+                                    }
+                                });
+
+                                ui.add_space(10.0);
+                                let nom_ms = self.engine.nominal_buffer_ms();
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {nom_ms:.1} ms ({} smp)",
+                                        tr.est_latency, self.engine.active_buffer_size
+                                    ))
+                                    .monospace()
+                                    .size(9.8)
+                                    .color(tokens.text_weak),
+                                );
+                            }
+                            HeaderPopup::HwLatency => {
+                                ui.label(
+                                    RichText::new(tr.hw_latency_title)
+                                        .monospace()
+                                        .size(10.5)
+                                        .strong()
+                                        .color(tokens.text_strong),
+                                );
+                                ui.add_space(8.0);
+
+                                latency_kv_row(ui, tr.total, hw_total_ms, true, tokens);
+                                latency_kv_row(ui, tr.mixer_engine, engine_ms, false, tokens);
+                                latency_kv_row(ui, tr.audio_output, output_ms, false, tokens);
+
+                                if !hw_rows.is_empty() {
+                                    ui.add_space(6.0);
+                                    let (lr, _) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 1.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    ui.painter().rect_filled(lr, CornerRadius::ZERO, tokens.border_soft);
+                                    ui.add_space(6.0);
+
+                                    for (name, ms) in &hw_rows {
+                                        latency_kv_row(ui, name, *ms, false, tokens);
+                                    }
+                                }
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(tr.hw_latency_note)
+                                        .size(10.0)
+                                        .color(tokens.text_weak),
+                                );
+                            }
+                            HeaderPopup::BusLatency => {
+                                ui.label(
+                                    RichText::new(tr.bus_latency_title)
+                                        .monospace()
+                                        .size(10.5)
+                                        .strong()
+                                        .color(tokens.text_strong),
+                                );
+                                ui.add_space(8.0);
+
+                                latency_kv_row(ui, tr.total, bus_total_ms, true, tokens);
+                                latency_kv_row(ui, tr.mixer_engine, engine_ms, false, tokens);
+                                latency_kv_row(ui, tr.dsp_fx, bus_fx_ms, false, tokens);
+                                latency_kv_row(ui, tr.virtual_bus, output_ms, false, tokens);
+
+                                if !bus_rows.is_empty() {
+                                    ui.add_space(6.0);
+                                    let (lr, _) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 1.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    ui.painter().rect_filled(lr, CornerRadius::ZERO, tokens.border_soft);
+                                    ui.add_space(6.0);
+
+                                    for (name, ms) in &bus_rows {
+                                        latency_kv_row(ui, name, *ms, false, tokens);
+                                    }
+                                }
+
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(tr.bus_latency_note)
+                                        .size(10.0)
+                                        .color(tokens.text_weak),
+                                );
+                            }
+                            HeaderPopup::None => {}
+                        }
+                    });
+                paint_glass_sheen(ui.painter(), frame_resp.response.rect, 10, tokens);
+            });
+
+        if restart_needed {
+            self.restart_engine_if_running();
+        }
+
+        // Dismiss on click outside both popup card and top bar
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
+                if !area_resp.response.rect.contains(p) && p.y > screen.top() + 38.0 {
+                    self.header_popup = HeaderPopup::None;
+                }
+            }
+        }
     }
 
     fn draw_mixer(&mut self, ui: &mut egui::Ui, tr: &Strings, tokens: ThemeTokens) {
@@ -2125,36 +2660,90 @@ fn apply_visuals(ctx: &egui::Context, skin: Skin, glass_opacity: f32) {
     ctx.set_style(style);
 }
 
+fn latency_kv_row(ui: &mut egui::Ui, label: &str, ms: f32, strong: bool, tokens: ThemeTokens) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .monospace()
+                .size(10.0)
+                .color(if strong {
+                    tokens.text_mid
+                } else {
+                    tokens.text_weak
+                }),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let val_txt = format!("{ms:.1} MS");
+            let mut rt = RichText::new(val_txt)
+                .monospace()
+                .size(10.0)
+                .color(tokens.text_strong);
+            if strong {
+                rt = rt.strong();
+            }
+            ui.label(rt);
+        });
+    });
+    ui.add_space(2.0);
+}
+
 impl eframe::App for MixerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = ThemeTokens::from_skin(self.config.skin, self.config.glass_opacity);
         let tr = Strings::for_lang(self.config.language);
         self.maybe_flush_save();
+        self.handle_window_resize(ctx);
 
         self.draw_top_bar(ctx, tr, tokens);
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(tokens.bg_window)
-                    .inner_margin(Margin::symmetric(12, 10)),
-            )
+            .frame(egui::Frame::new().fill(tokens.bg_window).inner_margin(Margin::ZERO))
             .show(ctx, |ui| {
-                // Soft blurred ambient backdrop painted behind frosted-glass strips & cards
-                paint_glass_backdrop(
-                    ui.painter(),
-                    ui.max_rect(),
-                    tokens,
-                    self.config.ambient_backdrop && !self.config.low_gpu_mode,
-                );
-
-                match self.tab {
-                    ActiveTab::Mixer => self.draw_mixer(ui, tr, tokens),
-                    ActiveTab::Settings => self.draw_settings(ctx, ui, tr, tokens),
+                // Edge-to-edge smooth Gaussian-blurred backdrop texture (cached once per skin)
+                if tokens.is_glass && self.config.ambient_backdrop && !self.config.low_gpu_mode {
+                    let needs_rebuild = match &self.backdrop_cache {
+                        Some((cached_skin, _)) => *cached_skin != self.config.skin,
+                        None => true,
+                    };
+                    if needs_rebuild {
+                        let img = build_glass_backdrop_image(tokens);
+                        let tex = ctx.load_texture(
+                            "glass_backdrop",
+                            img,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.backdrop_cache = Some((self.config.skin, tex));
+                    }
+                    if let Some((_, tex)) = &self.backdrop_cache {
+                        paint_glass_backdrop_texture(ui.painter(), ui.max_rect(), tex);
+                    }
                 }
+
+                egui::Frame::new()
+                    .inner_margin(Margin::symmetric(12, 10))
+                    .show(ui, |ui| match self.tab {
+                        ActiveTab::Mixer => self.draw_mixer(ui, tr, tokens),
+                        ActiveTab::Settings => self.draw_settings(ctx, ui, tr, tokens),
+                    });
             });
 
+        self.draw_header_popup(ctx, tr, tokens);
         self.draw_modal(ctx, tr, tokens);
+
+        // Crisp subtle 1px border around frameless window when not maximized
+        if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            let screen = ctx.screen_rect();
+            ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("frameless_window_border"),
+            ))
+            .rect_stroke(
+                screen,
+                CornerRadius::ZERO,
+                Stroke::new(1.0_f32, tokens.border),
+                StrokeKind::Inside,
+            );
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

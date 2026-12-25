@@ -3,10 +3,10 @@ use crate::model::{
     db_to_gain, AppConfig, EqBand, InputFx, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_SILENT_ID,
 };
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, SampleFormat, Stream, StreamConfig};
+use cpal::{BufferSize, Device, SampleFormat, SampleRate, Stream, StreamConfig, SupportedBufferSize};
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
@@ -35,11 +35,25 @@ struct LiveBus {
     eq_bands: Vec<EqBand>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct LiveParams {
     version: u64,
+    limiter_enabled: bool,
+    meter_decay: f32,
     inputs: Vec<LiveInput>,
     buses: Vec<LiveBus>,
+}
+
+impl Default for LiveParams {
+    fn default() -> Self {
+        Self {
+            version: 0,
+            limiter_enabled: true,
+            meter_decay: 0.86,
+            inputs: Vec::new(),
+            buses: Vec::new(),
+        }
+    }
 }
 
 struct InputDspState {
@@ -59,6 +73,8 @@ struct BusDspState {
 pub struct MeterBank {
     inputs: Arc<Mutex<HashMap<String, Arc<AtomicU32>>>>,
     outputs: Arc<Mutex<HashMap<String, Arc<AtomicU32>>>>,
+    /// Lock-free global maximum peak across all inputs & buses for 0%-GPU idle sleep detection
+    pub global_max_peak: Arc<AtomicU32>,
 }
 
 impl MeterBank {
@@ -66,6 +82,7 @@ impl MeterBank {
         Self {
             inputs: Arc::new(Mutex::new(HashMap::new())),
             outputs: Arc::new(Mutex::new(HashMap::new())),
+            global_max_peak: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
         }
     }
 
@@ -97,7 +114,14 @@ impl MeterBank {
             .unwrap_or(0.0)
     }
 
+    #[inline]
+    pub fn max_peak(&self) -> f32 {
+        f32::from_bits(self.global_max_peak.load(Ordering::Relaxed))
+    }
+
     fn clear_all(&self) {
+        self.global_max_peak
+            .store(0.0_f32.to_bits(), Ordering::Relaxed);
         for a in self.inputs.lock().unwrap().values() {
             a.store(0.0_f32.to_bits(), Ordering::Relaxed);
         }
@@ -112,7 +136,9 @@ pub struct AudioEngine {
     pub output_devices: Vec<DeviceEntry>,
     pub meters: MeterBank,
     pub running: bool,
+    pub running_flag: Arc<AtomicBool>,
     pub active_sample_rate: u32,
+    pub active_buffer_size: u32,
     pub last_error: Option<String>,
     live_params: Arc<Mutex<LiveParams>>,
     streams: Vec<Stream>,
@@ -126,7 +152,9 @@ impl AudioEngine {
             output_devices: Vec::new(),
             meters: MeterBank::new(),
             running: false,
+            running_flag: Arc::new(AtomicBool::new(false)),
             active_sample_rate: 48_000,
+            active_buffer_size: 256,
             last_error: None,
             live_params: Arc::new(Mutex::new(LiveParams::default())),
             streams: Vec::new(),
@@ -231,6 +259,8 @@ impl AudioEngine {
 
         if let Ok(mut guard) = self.live_params.lock() {
             guard.version = self.param_version;
+            guard.limiter_enabled = cfg.limiter_enabled;
+            guard.meter_decay = cfg.meter_decay.factor();
             guard.inputs = inputs;
             guard.buses = buses;
         }
@@ -239,6 +269,7 @@ impl AudioEngine {
     pub fn stop(&mut self) {
         self.streams.clear();
         self.running = false;
+        self.running_flag.store(false, Ordering::Relaxed);
         self.meters.clear_all();
     }
 
@@ -269,10 +300,41 @@ impl AudioEngine {
         };
 
         let out_format = out_supported.sample_format();
-        let default_out_cfg: StreamConfig = out_supported.into();
-        let out_sr = default_out_cfg.sample_rate.0 as f32;
-        let out_channels = default_out_cfg.channels as usize;
-        self.active_sample_rate = default_out_cfg.sample_rate.0;
+        let mut active_out_cfg: StreamConfig = out_supported.into();
+
+        // Apply preferred sample rate & buffer size when supported by the output device
+        if let Ok(ranges) = out_device.supported_output_configs() {
+            let target_ch = active_out_cfg.channels;
+            let req_sr = cfg.sample_rate;
+            let req_buf = cfg.buffer_size;
+
+            for range in ranges {
+                if range.sample_format() == out_format && range.channels() == target_ch {
+                    if req_sr > 0
+                        && req_sr >= range.min_sample_rate().0
+                        && req_sr <= range.max_sample_rate().0
+                    {
+                        active_out_cfg.sample_rate = SampleRate(req_sr);
+                    }
+                    if req_buf > 0 {
+                        if let SupportedBufferSize::Range { min, max } = *range.buffer_size() {
+                            if req_buf >= min && req_buf <= max {
+                                active_out_cfg.buffer_size = BufferSize::Fixed(req_buf);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        let out_sr = active_out_cfg.sample_rate.0 as f32;
+        let out_channels = active_out_cfg.channels as usize;
+        self.active_sample_rate = active_out_cfg.sample_rate.0;
+        self.active_buffer_size = match active_out_cfg.buffer_size {
+            BufferSize::Fixed(n) => n,
+            BufferSize::Default => cfg.buffer_size,
+        };
 
         // Pre-allocate DSP states aligned by vector index to cached_params (zero hashing in callback)
         let mut input_states: Vec<InputDspState> = Vec::with_capacity(cfg.inputs.len());
@@ -367,6 +429,7 @@ impl AudioEngine {
         }
 
         let live_params = self.live_params.clone();
+        let global_max_peak = self.meters.global_max_peak.clone();
         let mut cached_params = live_params.lock().unwrap().clone();
         let mut cached_version = cached_params.version;
         let primary_hw_idx = cfg.outputs.iter().position(|b| !b.is_virtual);
@@ -404,6 +467,9 @@ impl AudioEngine {
                     }
                 }
             }
+
+            let use_limiter = cached_params.limiter_enabled;
+            let decay = cached_params.meter_decay;
 
             in_peaks.fill(0.0);
             bus_peaks.fill(0.0);
@@ -478,8 +544,15 @@ impl AudioEngine {
                             (bl, br) = bq.process_stereo(bl, br);
                         }
                     }
-                    bl = soft_limit(bl * bus.gain);
-                    br = soft_limit(br * bus.gain);
+                    bl *= bus.gain;
+                    br *= bus.gain;
+                    if use_limiter {
+                        bl = soft_limit(bl);
+                        br = soft_limit(br);
+                    } else {
+                        bl = bl.clamp(-1.0, 1.0);
+                        br = br.clamp(-1.0, 1.0);
+                    }
 
                     if bus.mute {
                         bl = 0.0;
@@ -498,20 +571,35 @@ impl AudioEngine {
                     }
                 }
 
-                write_sample(frame_idx, soft_limit(master_l), soft_limit(master_r));
+                let (out_l, out_r) = if use_limiter {
+                    (soft_limit(master_l), soft_limit(master_r))
+                } else {
+                    (master_l.clamp(-1.0, 1.0), master_r.clamp(-1.0, 1.0))
+                };
+                write_sample(frame_idx, out_l, out_r);
             }
 
-            // Publish smoothed meter peaks lock-free
+            // Publish smoothed meter peaks lock-free and track global max for 0%-GPU idle sleep
+            let mut global_max = 0.0_f32;
             for (st, &pk) in input_states.iter().zip(in_peaks.iter()) {
                 let prev = f32::from_bits(st.peak.load(Ordering::Relaxed));
-                let next = pk.max(prev * 0.86);
-                st.peak.store(next.to_bits(), Ordering::Relaxed);
+                let next = pk.max(prev * decay);
+                let snapped = if next < 0.0002 { 0.0 } else { next };
+                st.peak.store(snapped.to_bits(), Ordering::Relaxed);
+                if snapped > global_max {
+                    global_max = snapped;
+                }
             }
             for (bst, &pk) in bus_states.iter().zip(bus_peaks.iter()) {
                 let prev = f32::from_bits(bst.peak.load(Ordering::Relaxed));
-                let next = pk.max(prev * 0.86);
-                bst.peak.store(next.to_bits(), Ordering::Relaxed);
+                let next = pk.max(prev * decay);
+                let snapped = if next < 0.0002 { 0.0 } else { next };
+                bst.peak.store(snapped.to_bits(), Ordering::Relaxed);
+                if snapped > global_max {
+                    global_max = snapped;
+                }
             }
+            global_max_peak.store(global_max.to_bits(), Ordering::Relaxed);
         };
 
         let err_out = |err| {
@@ -520,7 +608,7 @@ impl AudioEngine {
 
         let out_stream_res = build_output_stream_for_format(
             &out_device,
-            &default_out_cfg,
+            &active_out_cfg,
             out_format,
             out_channels,
             mix_block,
@@ -536,6 +624,7 @@ impl AudioEngine {
                 active_streams.push(out_stream);
                 self.streams = active_streams;
                 self.running = true;
+                self.running_flag.store(true, Ordering::Relaxed);
             }
             Err(err) => {
                 self.last_error = Some(format!("Failed to build output stream: {err}"));

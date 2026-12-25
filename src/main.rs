@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod dsp;
+mod i18n;
 mod model;
 mod ui_widgets;
 
@@ -12,9 +13,14 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Windows Audio Mixer (Native)")
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([920.0, 620.0]),
+            .with_title("Windows Audio Mixer")
+            .with_inner_size([1380.0, 820.0])
+            .with_min_inner_size([960.0, 620.0]),
+        vsync: true,
+        multisampling: 0,
+        depth_buffer: 0,
+        stencil_buffer: 0,
+        hardware_acceleration: eframe::HardwareAcceleration::Preferred,
         ..Default::default()
     };
 

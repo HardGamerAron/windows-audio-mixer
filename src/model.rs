@@ -33,6 +33,56 @@ pub fn bus_rgb(index: usize) -> [u8; 3] {
     BUS_PALETTE[index % BUS_PALETTE.len()]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Language {
+    #[default]
+    English,
+    Hungarian,
+    German,
+    Spanish,
+    French,
+}
+
+impl Language {
+    pub const ALL: [Language; 5] = [
+        Language::English,
+        Language::Hungarian,
+        Language::German,
+        Language::Spanish,
+        Language::French,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Hungarian => "Magyar",
+            Language::German => "Deutsch",
+            Language::Spanish => "Español",
+            Language::French => "Français",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum MeterDecay {
+    Fast,
+    #[default]
+    Balanced,
+    Smooth,
+}
+
+impl MeterDecay {
+    pub const ALL: [MeterDecay; 3] = [MeterDecay::Fast, MeterDecay::Balanced, MeterDecay::Smooth];
+
+    pub fn factor(self) -> f32 {
+        match self {
+            MeterDecay::Fast => 0.78,
+            MeterDecay::Balanced => 0.86,
+            MeterDecay::Smooth => 0.92,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterKind {
     Peak,
@@ -167,11 +217,19 @@ pub struct OutputBus {
 }
 
 fn default_input_strip_width() -> f32 {
-    196.0
+    172.0
 }
 
 fn default_out_strip_width() -> f32 {
-    112.0
+    114.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_meter_fps() -> u32 {
+    24
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,6 +251,26 @@ pub struct AppConfig {
     pub hardware_section_width: Option<f32>,
     #[serde(default)]
     pub strip_widths: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub language: Language,
+    #[serde(default = "default_true")]
+    pub smart_idle: bool,
+    #[serde(default = "default_meter_fps")]
+    pub meter_fps: u32,
+    #[serde(default)]
+    pub low_gpu_mode: bool,
+    #[serde(default = "default_true")]
+    pub limiter_enabled: bool,
+    #[serde(default)]
+    pub meter_decay: MeterDecay,
+    #[serde(default = "default_true")]
+    pub show_peak_readout: bool,
+    #[serde(default = "default_true")]
+    pub show_source_badges: bool,
+    #[serde(default = "default_true")]
+    pub show_active_glow: bool,
+    #[serde(default)]
+    pub confirm_delete: bool,
 }
 
 impl Default for AppConfig {
@@ -313,6 +391,16 @@ impl Default for AppConfig {
             inputs_section_width: None,
             hardware_section_width: None,
             strip_widths: BTreeMap::new(),
+            language: Language::English,
+            smart_idle: true,
+            meter_fps: default_meter_fps(),
+            low_gpu_mode: false,
+            limiter_enabled: true,
+            meter_decay: MeterDecay::Balanced,
+            show_peak_readout: true,
+            show_source_badges: true,
+            show_active_glow: true,
+            confirm_delete: false,
         }
     }
 }
@@ -371,6 +459,33 @@ impl AppConfig {
         self.outputs.retain(|o| o.id != bus_id);
         for ch in &mut self.inputs {
             ch.output_ids.retain(|id| id != bus_id);
+        }
+    }
+
+    pub fn reset_layout(&mut self) {
+        self.input_strip_width = default_input_strip_width();
+        self.out_strip_width = default_out_strip_width();
+        self.inputs_section_width = None;
+        self.hardware_section_width = None;
+        self.strip_widths.clear();
+    }
+
+    pub fn reset_audio_settings(&mut self) {
+        self.auto_start_engine = true;
+        self.sample_rate = 48_000;
+        self.buffer_size = 256;
+        self.limiter_enabled = true;
+        self.meter_decay = MeterDecay::Balanced;
+        self.smart_idle = true;
+        self.meter_fps = default_meter_fps();
+        self.low_gpu_mode = false;
+    }
+
+    pub fn effective_meter_fps(&self) -> u32 {
+        if self.low_gpu_mode {
+            self.meter_fps.min(15).max(10)
+        } else {
+            self.meter_fps.clamp(10, 60)
         }
     }
 }

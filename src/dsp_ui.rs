@@ -323,7 +323,12 @@ fn pane_ui(
     let params_w = if compact { full_w } else { (full_w - vis_w - 12.0).max(180.0) };
 
     ui.horizontal(|ui| {
-        ui.allocate_ui(Vec2::new(params_w, body_h), |ui| {
+        // NOTE: `allocate_ui` inherits the parent's (horizontal) layout direction,
+        // which stacked the parameter rows side-by-side and collapsed the sliders.
+        // Use `vertical` + `set_width` so the params column really flows top-down.
+        ui.vertical(|ui| {
+            ui.set_width(params_w);
+            ui.set_min_height(body_h);
             ui.add_enabled_ui(node.enabled, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("dsp_params")
@@ -348,7 +353,8 @@ fn pane_ui(
         });
         if !compact {
             ui.add_space(12.0);
-            ui.allocate_ui(Vec2::new(vis_w, body_h), |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(vis_w);
                 visual_panel(ui, node, tokens, body_h);
             });
         }
@@ -427,7 +433,7 @@ fn sidechain_row(
         .iter()
         .find(|(id, _)| Some(id) == node.sidechain.as_ref())
         .map_or("Pick a channel", |(_, label)| label.as_str());
-    egui::ComboBox::from_id_salt(egui::Id::new("sidechain"))
+    egui::ComboBox::from_id_salt(egui::Id::new(("sidechain", node.id)))
         .selected_text(shown)
         .width(ui.available_width().min(220.0))
         .show_ui(ui, |ui| {

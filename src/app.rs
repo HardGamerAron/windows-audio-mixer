@@ -10,7 +10,7 @@ use crate::ui_widgets::{
     blend, bottom_dsp_pill, build_glass_backdrop_image, empty_section_placeholder, dsp_stats_button, fx_patch_button, header_sep_dot, header_telemetry_button,
     paint_glass_backdrop_texture, paint_glass_sheen, paint_mute_glow, pill_action_button, rgb, rgba,
     section_divider_handle, section_header_stepper, send_pill_button, settings_gear_button,
-    skin_swatch_card, strip_resize_edge, studio_fader, subtle_close_button,
+    strip_resize_edge, studio_fader, subtle_close_button,
     theme_toggle_icon_button, top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
     WinBtnKind,
 };
@@ -1650,10 +1650,10 @@ impl MixerApp {
                 );
                 ui.add_space(12.0);
 
-                let avail_w = ui.available_width();
-                let two_col = avail_w >= 860.0;
+                let avail_w = (ui.available_width() - 10.0).max(280.0);
+                let two_col = avail_w >= 820.0;
                 let card_w = if two_col {
-                    ((avail_w - 14.0) * 0.5).max(340.0)
+                    ((avail_w - 14.0) * 0.5).floor().max(340.0)
                 } else {
                     avail_w.min(680.0)
                 };
@@ -1871,58 +1871,83 @@ impl MixerApp {
                                             cfg: &mut AppConfig,
                                             layout_dirty: &mut bool| {
                     settings_card(ui, card_w, tr.card_appearance, tokens, |ui| {
-                        // Skin selector with mini live color swatches
-                        ui.label(
-                            RichText::new(tr.skin)
-                                .size(11.0)
-                                .strong()
-                                .color(tokens.text_mid),
-                        );
-                        ui.add_space(5.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                            for skin in Skin::ALL {
-                                let (bg, a1, a2) = skin.preview_swatches();
-                                if skin_swatch_card(
-                                    ui,
-                                    tr.skin_label(skin),
-                                    bg,
-                                    a1,
-                                    a2,
-                                    cfg.skin == skin,
-                                    tokens,
-                                )
-                                .clicked()
-                                {
-                                    cfg.skin = skin;
-                                    cfg.dark_mode = skin.is_dark();
-                                    apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                    *layout_dirty = true;
-                                }
-                            }
-                        });
+                        let is_dark = cfg.skin.is_dark();
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(tr.theme).color(tokens.text_mid));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    let light_btn = pill_action_button(
+                                        ui,
+                                        tr.theme_light,
+                                        52.0,
+                                        22.0,
+                                        !is_dark,
+                                        tokens.accent_mint,
+                                        Color32::from_rgb(0x04, 0x13, 0x0d),
+                                        tokens,
+                                    );
+                                    if light_btn.clicked() && is_dark {
+                                        cfg.last_dark_skin = cfg.skin;
+                                        cfg.skin = Skin::DaylightGlass;
+                                        cfg.dark_mode = false;
+                                        apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
+                                        *layout_dirty = true;
+                                    }
 
-                        ui.add_space(8.0);
-                        if cfg.skin.is_glass() {
-                            if ui
-                                .add(
-                                    egui::Slider::new(&mut cfg.glass_opacity, 0.55..=1.0)
-                                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
-                                        .text(tr.glass_opacity),
-                                )
-                                .changed()
-                            {
-                                apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                *layout_dirty = true;
-                            }
-                            if ui
-                                .checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop)
-                                .changed()
-                            {
-                                *layout_dirty = true;
-                            }
-                            ui.add_space(6.0);
-                        }
+                                    let dark_btn = pill_action_button(
+                                        ui,
+                                        tr.theme_dark,
+                                        52.0,
+                                        22.0,
+                                        is_dark,
+                                        tokens.accent_mint,
+                                        Color32::from_rgb(0x04, 0x13, 0x0d),
+                                        tokens,
+                                    );
+                                    if dark_btn.clicked() && !is_dark {
+                                        cfg.skin = cfg.last_dark_skin;
+                                        cfg.dark_mode = true;
+                                        apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
+                                        *layout_dirty = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(4.0);
+
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(tr.skin).color(tokens.text_mid));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    egui::ComboBox::from_id_salt("cfg_skin")
+                                        .width(150.0)
+                                        .selected_text(tr.skin_label(cfg.skin))
+                                        .show_ui(ui, |ui| {
+                                            for s in Skin::ALL {
+                                                if ui
+                                                    .selectable_value(
+                                                        &mut cfg.skin,
+                                                        s,
+                                                        tr.skin_label(s),
+                                                    )
+                                                    .changed()
+                                                {
+                                                    if s.is_dark() {
+                                                        cfg.last_dark_skin = s;
+                                                    }
+                                                    cfg.dark_mode = s.is_dark();
+                                                    apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
+                                                    *layout_dirty = true;
+                                                }
+                                            }
+                                        });
+                                },
+                            );
+                        });
+                        ui.add_space(4.0);
 
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(tr.language).color(tokens.text_mid));
@@ -1975,6 +2000,28 @@ impl MixerApp {
                         {
                             *layout_dirty = true;
                         }
+
+                        if cfg.skin.is_glass() {
+                            ui.add_space(4.0);
+                            if ui
+                                .checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop)
+                                .changed()
+                            {
+                                *layout_dirty = true;
+                            }
+                            ui.add_space(2.0);
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut cfg.glass_opacity, 0.55..=1.0)
+                                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                                        .text(tr.glass_opacity),
+                                )
+                                .changed()
+                            {
+                                apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
+                                *layout_dirty = true;
+                            }
+                        }
                     });
                 };
 
@@ -2013,11 +2060,15 @@ impl MixerApp {
                             if ui.button(tr.reset_mixer).clicked() {
                                 let lang = cfg.language;
                                 let skin = cfg.skin;
+                                let last_dark_skin = cfg.last_dark_skin;
                                 let opacity = cfg.glass_opacity;
+                                let ambient = cfg.ambient_backdrop;
                                 *cfg = AppConfig::default();
                                 cfg.language = lang;
                                 cfg.skin = skin;
+                                cfg.last_dark_skin = last_dark_skin;
                                 cfg.glass_opacity = opacity;
+                                cfg.ambient_backdrop = ambient;
                                 cfg.dark_mode = skin.is_dark();
                                 apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
                                 *restart_needed = true;
@@ -2082,6 +2133,8 @@ impl MixerApp {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
                         ui.vertical(|ui| {
+                            ui.set_width(card_w);
+                            ui.set_max_width(card_w);
                             ui.spacing_mut().item_spacing.y = 12.0;
                             draw_audio_card(
                                 ui,
@@ -2105,6 +2158,8 @@ impl MixerApp {
                             );
                         });
                         ui.vertical(|ui| {
+                            ui.set_width(card_w);
+                            ui.set_max_width(card_w);
                             ui.spacing_mut().item_spacing.y = 12.0;
                             draw_perf_card(ui, &mut self.config, peak_now, &mut layout_dirty);
                             draw_appearance_card(ui, &mut self.config, &mut layout_dirty);
@@ -2292,13 +2347,15 @@ fn settings_card(
     tokens: ThemeTokens,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
+    let inner_w = (width - 28.0).max(260.0);
     let resp = egui::Frame::new()
         .fill(tokens.bg_card)
         .stroke(Stroke::new(1.0_f32, tokens.border))
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
-            ui.set_width((width - 28.0).max(260.0));
+            ui.set_width(inner_w);
+            ui.set_max_width(inner_w);
             ui.label(
                 RichText::new(title)
                     .size(10.0)

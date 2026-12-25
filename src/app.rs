@@ -2330,7 +2330,7 @@ fn draw_output_strip(
 
     paint_glass_sheen(ui.painter(), frame_resp.response.rect, tokens);
     if bus.mute {
-        paint_mute_glow(ui.painter(), frame_resp.response.rect, ch.mute, Color32::from_rgb(0xef, 0x44, 0x44));
+        paint_mute_glow(ui.painter(), frame_resp.response.rect, bus.mute, Color32::from_rgb(0xef, 0x44, 0x44));
     }
     open_eq
 }

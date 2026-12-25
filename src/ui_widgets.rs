@@ -1,8 +1,9 @@
+//! Reusable UI widgets and layout helpers for the windows-audio-mixer studio interface.
 use crate::dsp::eq_response_db;
 use crate::i18n::Strings;
 use crate::model::{db_to_norm, gain_to_db, norm_to_db, EqBand, FilterKind, Skin};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Response, Sense, Stroke,
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
@@ -118,45 +119,45 @@ impl ThemeTokens {
                 bg_strip: Color32::from_rgba_unmultiplied(19, 22, 33, glass_alpha(214.0)),
                 bg_inset: Color32::from_rgba_unmultiplied(11, 13, 20, glass_alpha(228.0)),
                 bg_card: Color32::from_rgba_unmultiplied(18, 21, 32, glass_alpha(218.0)),
-                border: Color32::from_rgba_unmultiplied(150, 140, 210, 52),
-                border_soft: Color32::from_rgba_unmultiplied(215, 220, 240, 24),
-                specular_top: Color32::from_rgba_unmultiplied(230, 232, 250, 38),
-                glass_sheen: Color32::from_rgba_premultiplied(8, 8, 12, 10),
-                text_strong: Color32::from_rgb(0xf4, 0xf6, 0xfb),
-                text_mid: Color32::from_rgb(0xc8, 0xcf, 0xde),
-                text_weak: Color32::from_rgb(0x82, 0x8b, 0xa0),
-                knob_fill: Color32::from_rgb(0xfb, 0xfc, 0xff),
-                knob_border: Color32::from_rgba_unmultiplied(8, 10, 18, 120),
+                border: Color32::from_rgba_unmultiplied(150, 160, 220, 44),
+                border_soft: Color32::from_rgba_unmultiplied(220, 220, 255, 24),
+                specular_top: Color32::from_rgba_unmultiplied(220, 220, 255, 42),
+                glass_sheen: Color32::from_rgba_premultiplied(8, 8, 14, 10),
+                text_strong: Color32::from_rgb(0xf4, 0xf5, 0xfc),
+                text_mid: Color32::from_rgb(0xc5, 0xc8, 0xde),
+                text_weak: Color32::from_rgb(0x83, 0x87, 0xa8),
+                knob_fill: Color32::from_rgb(0xfc, 0xfd, 0xff),
+                knob_border: Color32::from_rgba_unmultiplied(12, 10, 25, 120),
                 accent_mint: Color32::from_rgb(0x2e, 0xe6, 0xa6),
-                accent_secondary: Color32::from_rgb(0x38, 0xbd, 0xf8),
-                accent_purple: Color32::from_rgb(0x8b, 0x5c, 0xf6),
-                ambient_a: [0x64, 0x74, 0x8b],
-                ambient_b: [0x8b, 0x5c, 0xf6],
-                ambient_c: [0x38, 0xbd, 0xf8],
+                accent_secondary: Color32::from_rgb(0xc0, 0x84, 0xfc),
+                accent_purple: Color32::from_rgb(0xa8, 0x55, 0xf7),
+                ambient_a: [0x8b, 0x5c, 0xf6],
+                ambient_b: [0x63, 0x66, 0xf1],
+                ambient_c: [0xec, 0x48, 0x99],
             },
             Skin::DaylightGlass => Self {
                 dark: false,
                 is_glass: true,
-                bg_window: Color32::from_rgb(0xe3, 0xeb, 0xf5),
-                bg_topbar: Color32::from_rgba_unmultiplied(250, 252, 255, glass_alpha(226.0)),
-                bg_strip: Color32::from_rgba_unmultiplied(255, 255, 255, glass_alpha(206.0)),
-                bg_inset: Color32::from_rgba_unmultiplied(226, 234, 244, glass_alpha(220.0)),
-                bg_card: Color32::from_rgba_unmultiplied(255, 255, 255, glass_alpha(214.0)),
-                border: Color32::from_rgba_unmultiplied(15, 23, 42, 34),
-                border_soft: Color32::from_rgba_unmultiplied(15, 23, 42, 22),
-                specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 210),
-                glass_sheen: Color32::from_rgba_premultiplied(36, 36, 36, 36),
-                text_strong: Color32::from_rgb(0x0f, 0x17, 0x2a),
-                text_mid: Color32::from_rgb(0x33, 0x41, 0x55),
-                text_weak: Color32::from_rgb(0x64, 0x74, 0x8b),
-                knob_fill: Color32::from_rgb(0x0f, 0x17, 0x2a),
-                knob_border: Color32::from_rgb(0xff, 0xff, 0xff),
-                accent_mint: Color32::from_rgb(0x0d, 0x94, 0x88),
-                accent_secondary: Color32::from_rgb(0x25, 0x63, 0xeb),
+                bg_window: Color32::from_rgb(0xee, 0xf2, 0xf6),
+                bg_topbar: Color32::from_rgba_unmultiplied(235, 240, 248, glass_alpha(230.0)),
+                bg_strip: Color32::from_rgba_unmultiplied(242, 246, 250, glass_alpha(216.0)),
+                bg_inset: Color32::from_rgba_unmultiplied(222, 229, 238, glass_alpha(225.0)),
+                bg_card: Color32::from_rgba_unmultiplied(246, 249, 252, glass_alpha(220.0)),
+                border: Color32::from_rgba_unmultiplied(120, 140, 170, 52),
+                border_soft: Color32::from_rgba_unmultiplied(0, 0, 0, 18),
+                specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 160),
+                glass_sheen: Color32::from_rgba_premultiplied(255, 255, 255, 32),
+                text_strong: Color32::from_rgb(0x11, 0x18, 0x27),
+                text_mid: Color32::from_rgb(0x37, 0x41, 0x51),
+                text_weak: Color32::from_rgb(0x6b, 0x72, 0x80),
+                knob_fill: Color32::from_rgb(0xff, 0xff, 0xff),
+                knob_border: Color32::from_rgba_unmultiplied(0, 0, 0, 45),
+                accent_mint: Color32::from_rgb(0x05, 0x96, 0x69),
+                accent_secondary: Color32::from_rgb(0x02, 0x84, 0xc7),
                 accent_purple: Color32::from_rgb(0x7c, 0x3a, 0xed),
-                ambient_a: [0x2d, 0xd4, 0xbf],
-                ambient_b: [0x60, 0xa5, 0xfa],
-                ambient_c: [0xa7, 0x8b, 0xfa],
+                ambient_a: [0x10, 0xb9, 0x81],
+                ambient_b: [0x3b, 0x82, 0xf6],
+                ambient_c: [0x8b, 0x5c, 0xf6],
             },
         }
     }
@@ -172,356 +173,218 @@ pub fn rgba(c: [u8; 3], a: u8) -> Color32 {
 
 pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
-    let mix = |x: u8, y: u8| -> u8 { (x as f32 * (1.0 - t) + y as f32 * t).round() as u8 };
     Color32::from_rgba_unmultiplied(
-        mix(a.r(), b.r()),
-        mix(a.g(), b.g()),
-        mix(a.b(), b.b()),
-        mix(a.a(), b.a()),
+        (a.r() as f32 * (1.0 - t) + b.r() as f32 * t) as u8,
+        (a.g() as f32 * (1.0 - t) + b.g() as f32 * t) as u8,
+        (a.b() as f32 * (1.0 - t) + b.b() as f32 * t) as u8,
+        (a.a() as f32 * (1.0 - t) + b.a() as f32 * t) as u8,
     )
 }
 
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if max_chars == 0 {
-        return String::new();
-    }
     if s.chars().count() <= max_chars {
         s.to_string()
     } else {
-        let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-        out.push('…');
+        let mut out = String::new();
+        for (i, c) in s.chars().enumerate() {
+            if i + 1 >= max_chars {
+                out.push('…');
+                break;
+            }
+            out.push(c);
+        }
         out
     }
 }
 
-/// Generates a seamless Gaussian-blurred ambient backdrop texture (cached once per skin).
-/// Rendered with `TextureOptions::LINEAR`, giving velvety soft blur with zero concentric rings.
-pub fn build_glass_backdrop_image(tokens: ThemeTokens) -> egui::ColorImage {
-    const W: usize = 192;
-    const H: usize = 108;
-    let mut pixels = Vec::with_capacity(W * H);
-
-    let br = tokens.bg_window.r() as f32;
-    let bg = tokens.bg_window.g() as f32;
-    let bb = tokens.bg_window.b() as f32;
-
-    let orbs: [(f32, f32, f32, f32, [u8; 3], f32); 3] = if tokens.dark {
-        [
-            (0.14, 0.22, 0.28, 0.44, tokens.ambient_a, 0.19),
-            (0.50, 0.86, 0.31, 0.44, tokens.ambient_b, 0.17),
-            (0.88, 0.26, 0.29, 0.45, tokens.ambient_c, 0.20),
-        ]
-    } else {
-        [
-            (0.14, 0.22, 0.30, 0.46, tokens.ambient_a, 0.22),
-            (0.52, 0.86, 0.32, 0.46, tokens.ambient_b, 0.20),
-            (0.88, 0.24, 0.30, 0.46, tokens.ambient_c, 0.22),
-        ]
-    };
-
-    for y in 0..H {
-        let v = (y as f32 + 0.5) / H as f32;
-        for x in 0..W {
-            let u = (x as f32 + 0.5) / W as f32;
-
-            let mut r = br;
-            let mut g = bg;
-            let mut b = bb;
-
-            for &(cx, cy, sx, sy, col, strength) in &orbs {
-                let dx = (u - cx) / sx;
-                let dy = (v - cy) / sy;
-                let w = (-0.5 * (dx * dx + dy * dy)).exp() * strength;
-                r += (col[0] as f32 - r) * w;
-                g += (col[1] as f32 - g) * w;
-                b += (col[2] as f32 - b) * w;
-            }
-
-            // Tiny deterministic dither to eliminate 8-bit gradient banding on dark monitors
-            let mut h = (x as u32).wrapping_mul(374_761_393)
-                ^ (y as u32).wrapping_mul(668_265_263);
-            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
-            let dither = ((h & 0xff) as f32 / 255.0 - 0.5) * 0.9;
-
-            pixels.push(Color32::from_rgb(
-                (r + dither).round().clamp(0.0, 255.0) as u8,
-                (g + dither).round().clamp(0.0, 255.0) as u8,
-                (b + dither).round().clamp(0.0, 255.0) as u8,
-            ));
-        }
-    }
-
-    egui::ColorImage {
-        size: [W, H],
-        pixels,
-    }
-}
-
-/// Draws the cached smooth Gaussian-blurred backdrop texture across `rect` (1 quad, zero idle cost).
-pub fn paint_glass_backdrop_texture(
-    painter: &egui::Painter,
-    rect: Rect,
-    texture: &egui::TextureHandle,
-) {
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    painter.image(texture.id(), rect, uv, Color32::WHITE);
-}
-
-/// Smooth vertical frost sheen and subtle beveled specular top rim on strips and cards.
-pub fn paint_glass_sheen(
-    painter: &egui::Painter,
-    rect: Rect,
-    corner_radius: u8,
-    tokens: ThemeTokens,
-) {
-    if !tokens.is_glass {
-        return;
-    }
-    let r = (corner_radius as f32 - 1.0).max(0.0);
-    let inner = rect.shrink(1.0);
-    let sheen_h = (rect.height() * 0.24).clamp(18.0, 72.0).min(inner.height());
-    if inner.width() <= 2.0 * r || sheen_h <= r {
-        return;
-    }
-
-    // Horizontal slices: many across the rounded corner, then one long fade to clear.
-    const ARC: usize = 8;
-    let mut mesh = egui::Mesh::default();
-    for i in 0..=ARC + 1 {
-        let dy = if i <= ARC { r * i as f32 / ARC as f32 } else { sheen_h };
-        let inset = if dy < r { r - (r * r - (r - dy) * (r - dy)).sqrt() } else { 0.0 };
-        let col = tokens.glass_sheen.linear_multiply(1.0 - dy / sheen_h);
-        let y = inner.top() + dy;
-        mesh.colored_vertex(Pos2::new(inner.left() + inset, y), col);
-        mesh.colored_vertex(Pos2::new(inner.right() - inset, y), col);
-        if i > 0 {
-            let v = (i * 2) as u32;
-            mesh.add_triangle(v - 2, v - 1, v);
-            mesh.add_triangle(v - 1, v + 1, v);
-        }
-    }
-    painter.add(egui::Shape::mesh(mesh));
-    painter.line_segment(
-        [Pos2::new(inner.left() + r, inner.top()), Pos2::new(inner.right() - r, inner.top())],
-        Stroke::new(1.0_f32, tokens.specular_top),
-    );
-}
-
-/// Soft red halo marking a muted strip.
-pub fn paint_mute_glow(painter: &egui::Painter, rect: Rect, corner_radius: u8) {
-    let red = |a: u8| Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, a);
-    for i in 0..5_u8 {
-        // Outward halo and a matching inward one, fading with distance.
-        let alpha = [70, 46, 28, 15, 7][i as usize];
-        painter.rect_stroke(
-            rect.expand(i as f32),
-            CornerRadius::same(corner_radius + i),
-            Stroke::new(1.0_f32, red(alpha)),
-            StrokeKind::Outside,
-        );
-        painter.rect_stroke(
-            rect.shrink(i as f32),
-            CornerRadius::same(corner_radius.saturating_sub(i)),
-            Stroke::new(1.0_f32, red(alpha)),
-            StrokeKind::Inside,
-        );
-    }
-    painter.rect_stroke(rect, CornerRadius::same(corner_radius), Stroke::new(1.2_f32, red(200)), StrokeKind::Inside);
-}
-
-/// Sleek studio top-bar tab pill button (avoids bright default egui selection blue).
 pub fn top_tab_pill(ui: &mut Ui, label: &str, active: bool, tokens: ThemeTokens) -> Response {
-    let font = FontId::proportional(12.0);
-    let text_w = label.chars().count() as f32 * 6.8;
-    let w = (text_w + 22.0).max(74.0);
-    let h = 26.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(88.0, 28.0), Sense::click());
     let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
 
     let bg = if active {
-        blend(tokens.bg_strip, tokens.accent_mint, 0.14)
-    } else if response.hovered() {
-        blend(tokens.bg_topbar, tokens.text_strong, 0.06)
+        blend(tokens.bg_topbar, tokens.accent_mint, 0.20)
+    } else if hovered {
+        blend(tokens.bg_topbar, tokens.text_strong, 0.12)
     } else {
-        Color32::TRANSPARENT
+        tokens.bg_topbar
     };
     let border = if active {
-        tokens.accent_mint.linear_multiply(if tokens.dark { 0.62 } else { 0.80 })
-    } else if response.hovered() {
-        tokens.border
+        tokens.accent_mint
+    } else if hovered {
+        tokens.text_weak
     } else {
-        Color32::TRANSPARENT
+        tokens.border_soft
     };
     let fg = if active {
+        tokens.accent_mint
+    } else if hovered {
         tokens.text_strong
     } else {
-        tokens.text_weak
+        tokens.text_mid
     };
 
     painter.rect_filled(rect, CornerRadius::same(6), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(6),
-        Stroke::new(1.0_f32, border),
-        StrokeKind::Inside,
-    );
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, fg);
-
+    painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(10.5), fg);
     response
 }
 
-/// Subtle borderless top-right `×` delete icon button so it never overlaps the strip title.
+pub fn purple_tab_pill(ui: &mut Ui, label: &str, active: bool, height: f32, tokens: ThemeTokens) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(88.0, height.max(24.0)), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+
+    let bg = if active {
+        blend(tokens.bg_topbar, tokens.accent_purple, 0.24)
+    } else if hovered {
+        blend(tokens.bg_topbar, tokens.text_strong, 0.12)
+    } else {
+        tokens.bg_topbar
+    };
+    let border = if active {
+        tokens.accent_purple
+    } else if hovered {
+        tokens.text_weak
+    } else {
+        tokens.border_soft
+    };
+    let fg = if active {
+        tokens.text_strong
+    } else if hovered {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(6), bg);
+    painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(10.5), fg);
+    response
+}
+
+pub fn status_badge_pill(ui: &mut Ui, label: &str, color: Color32, active: bool, tokens: ThemeTokens) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(54.0, 20.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let bg = if active {
+        blend(tokens.bg_topbar, color, 0.22)
+    } else {
+        tokens.bg_inset.linear_multiply(0.65)
+    };
+    painter.rect_filled(rect, CornerRadius::same(4), bg);
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, tokens.border_soft), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(8.5), color);
+    response
+}
+
 pub fn subtle_close_button(ui: &mut Ui, tooltip: &str, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::click());
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
     if hovered {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(4),
-            Color32::from_rgba_unmultiplied(239, 68, 68, 40),
-        );
+        painter.rect_filled(rect, CornerRadius::same(3), tokens.text_weak.linear_multiply(0.25));
     }
-    let col = if hovered {
-        Color32::from_rgb(0xf8, 0x71, 0x71)
-    } else {
-        tokens.text_weak.linear_multiply(0.65)
-    };
-    let c = rect.center();
-    let d = 3.2_f32;
-    painter.line_segment(
-        [Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)],
-        Stroke::new(1.25_f32, col),
-    );
-    painter.line_segment(
-        [Pos2::new(c.x + d, c.y - d), Pos2::new(c.x - d, c.y + d)],
-        Stroke::new(1.25_f32, col),
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        "×",
+        FontId::monospace(11.0),
+        if hovered { tokens.text_strong } else { tokens.text_weak },
     );
     response.on_hover_text(tooltip)
 }
 
-/// Cyan rounded FX patch icon button beside each input's device dropdown (matches reference UI).
 pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(36.0, 22.0), Sense::click());
     let painter = ui.painter_at(rect);
-
-    let cyan = tokens.accent_secondary;
-    let bg = if active {
-        if response.hovered() {
-            blend(cyan, Color32::WHITE, 0.14)
-        } else {
-            cyan
-        }
-    } else if response.hovered() {
-        blend(tokens.bg_inset, cyan, 0.20)
-    } else {
-        tokens.bg_inset
-    };
-    let border = if active { cyan } else { tokens.border };
-    let icon_col = if active {
-        Color32::from_rgb(0x04, 0x16, 0x1b)
-    } else {
-        tokens.text_weak
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(5), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0_f32, border),
-        StrokeKind::Inside,
-    );
-
-    let cx = rect.center().x;
-    let cy = rect.center().y;
-    let pts = vec![
-        Pos2::new(cx - 4.5, cy - 3.8),
-        Pos2::new(cx + 3.0, cy - 3.8),
-        Pos2::new(cx + 4.5, cy - 2.0),
-        Pos2::new(cx + 3.0, cy),
-        Pos2::new(cx - 3.0, cy),
-        Pos2::new(cx - 4.5, cy + 2.0),
-        Pos2::new(cx - 3.0, cy + 3.8),
-        Pos2::new(cx + 4.5, cy + 3.8),
-    ];
-    painter.add(egui::Shape::line(pts, Stroke::new(1.6_f32, icon_col)));
-
-    response.on_hover_text("DSP effects")
-}
-
-/// Dark inset `EQ` button with mini bar-chart icon on virtual bus strips (matches reference STATS pill).
-pub fn dsp_stats_button(
-    ui: &mut Ui,
-    width: f32,
-    active: bool,
-    accent: [u8; 3],
-    tokens: ThemeTokens,
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(52.0), 22.0), Sense::click());
-    let painter = ui.painter_at(rect);
-
-    let bg = if response.hovered() {
-        blend(tokens.bg_inset, rgb(accent), 0.16)
-    } else if active {
-        blend(tokens.bg_inset, rgb(accent), 0.08)
-    } else {
-        tokens.bg_inset
-    };
-    let border = if response.hovered() || active {
-        rgba(accent, if tokens.dark { 105 } else { 145 })
-    } else {
-        tokens.border
-    };
     let fg = if active {
-        if tokens.dark {
-            tokens.text_mid
-        } else {
-            tokens.text_strong
-        }
+        tokens.accent_mint
     } else {
         tokens.text_weak
     };
-
-    painter.rect_filled(rect, CornerRadius::same(5), bg);
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(4),
+        if active {
+            blend(tokens.bg_strip, tokens.accent_mint, 0.22)
+        } else {
+            tokens.bg_strip
+        },
+    );
     painter.rect_stroke(
         rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0_f32, border),
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, if active { tokens.accent_mint } else { tokens.border_soft }),
         StrokeKind::Inside,
     );
-
-    let cx = rect.center().x;
-    let cy = rect.center().y;
-    let bx = cx - 18.0;
-    painter.line_segment(
-        [Pos2::new(bx, cy + 4.0), Pos2::new(bx, cy - 1.5)],
-        Stroke::new(1.6_f32, fg),
-    );
-    painter.line_segment(
-        [Pos2::new(bx + 3.5, cy + 4.0), Pos2::new(bx + 3.5, cy - 4.5)],
-        Stroke::new(1.6_f32, fg),
-    );
-    painter.line_segment(
-        [Pos2::new(bx + 7.0, cy + 4.0), Pos2::new(bx + 7.0, cy - 2.5)],
-        Stroke::new(1.6_f32, fg),
-    );
-    painter.text(
-        Pos2::new(cx + 6.0, cy),
-        Align2::CENTER_CENTER,
-        "DSP",
-        FontId::proportional(9.5),
-        fg,
-    );
-
+    painter.text(rect.center(), Align2::CENTER_CENTER, "FX", FontId::monospace(9.5), fg);
     response
 }
 
-/// Slim studio vertical fader with centered track, live peak meter bar, dB ticks, white pill thumb,
-/// drag + scroll wheel + double-click reset to 0 dB.
+pub fn paint_mute_glow(painter: &Painter, rect: Rect, active: bool, color: Color32) {
+    if active {
+        painter.rect_stroke(
+            rect.expand(1.0),
+            CornerRadius::same(8),
+            Stroke::new(1.5_f32, color),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+pub fn paint_glass_backdrop_texture(painter: &Painter, rect: Rect, tokens: ThemeTokens) {
+    if tokens.is_glass {
+        let accent_rgb = tokens.ambient_a;
+        let c = rect.center();
+        painter.circle_filled(c, rect.width() * 0.55, rgba(accent_rgb, 12));
+    }
+}
+
+pub fn paint_glass_sheen(painter: &Painter, rect: Rect, tokens: ThemeTokens) {
+    if tokens.is_glass {
+        let sheen = Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + 1.0));
+        painter.rect_filled(sheen, CornerRadius::ZERO, tokens.specular_top);
+    }
+}
+
+pub fn build_glass_backdrop_image(tokens: ThemeTokens) -> egui::ColorImage {
+    let w = 256;
+    let h = 256;
+    let mut pixels = vec![0_u8; w * h * 4];
+    let [ar, ag, ab] = tokens.ambient_a;
+    let [br, bg, bb] = tokens.ambient_b;
+    let [cr, cg, cb] = tokens.ambient_c;
+
+    for y in 0..h {
+        let fy = y as f32 / h as f32;
+        for x in 0..w {
+            let fx = x as f32 / w as f32;
+            let idx = (y * w + x) * 4;
+            let d1 = ((fx - 0.25).powi(2) + (fy - 0.3).powi(2)).sqrt();
+            let d2 = ((fx - 0.75).powi(2) + (fy - 0.65).powi(2)).sqrt();
+            let d3 = ((fx - 0.5).powi(2) + (fy - 0.85).powi(2)).sqrt();
+
+            let w1 = (1.0 - d1 * 1.4).max(0.0).powi(2);
+            let w2 = (1.0 - d2 * 1.3).max(0.0).powi(2);
+            let w3 = (1.0 - d3 * 1.5).max(0.0).powi(2);
+
+            let r = (ar as f32 * w1 + br as f32 * w2 + cr as f32 * w3) * 0.75;
+            let g = (ag as f32 * w1 + bg as f32 * w2 + cg as f32 * w3) * 0.75;
+            let b = (ab as f32 * w1 + bb as f32 * w2 + cb as f32 * w3) * 0.75;
+
+            pixels[idx] = r.min(255.0) as u8;
+            pixels[idx + 1] = g.min(255.0) as u8;
+            pixels[idx + 2] = b.min(255.0) as u8;
+            pixels[idx + 3] = 255;
+        }
+    }
+    egui::ColorImage::from_rgba([w, h], &pixels)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn studio_fader(
     ui: &mut Ui,
-    id_source: impl std::hash::Hash,
+    id_source: &str,
     gain_db: &mut f32,
     peak_linear: f32,
     avail_w: f32,
@@ -621,67 +484,36 @@ pub fn studio_fader(
             }
         }
         ui.data_mut(|d| d.insert_temp(hold_id, (hold_db, hold_ts)));
-        if hold_db > -58.5 {
-            let hy = track_bottom - db_to_norm(hold_db) * track_h;
-            let hold_col = if hold_db >= -1.0 {
-                Color32::from_rgb(0xf8, 0x71, 0x71)
-            } else {
-                tokens.text_strong.linear_multiply(0.85)
-            };
+
+        if hold_db > -55.0 {
+            let hold_norm = db_to_norm(hold_db);
+            let hy = track_bottom - hold_norm * track_h;
             painter.line_segment(
                 [
-                    Pos2::new(track_rect.left() - 1.5, hy),
-                    Pos2::new(track_rect.right() + 1.5, hy),
+                    Pos2::new(track_rect.left() - 3.0, hy),
+                    Pos2::new(track_rect.right() + 3.0, hy),
                 ],
-                Stroke::new(1.5_f32, hold_col),
+                Stroke::new(1.5_f32, tokens.text_strong),
             );
         }
-    }
-
-    let ticks: [(f32, &str); 7] = [
-        (12.0, "+12"),
-        (6.0, "+6"),
-        (0.0, "0"),
-        (-6.0, "-6"),
-        (-20.0, "-20"),
-        (-40.0, "-40"),
-        (-60.0, "-60"),
-    ];
-    let tick_color = tokens.text_weak.linear_multiply(if tokens.dark { 0.42 } else { 0.72 });
-    let label_color = tokens.text_weak.linear_multiply(if tokens.dark { 0.68 } else { 0.90 });
-    let font = FontId::monospace(8.5);
-
-    for (db, lbl) in ticks {
-        let y = track_bottom - db_to_norm(db) * track_h;
-        painter.line_segment(
-            [Pos2::new(track_x + 7.0, y), Pos2::new(track_x + 10.5, y)],
-            Stroke::new(1.0_f32, tick_color),
-        );
-        painter.text(
-            Pos2::new(track_x + 14.0, y),
-            Align2::LEFT_CENTER,
-            lbl,
-            font.clone(),
-            label_color,
-        );
     }
 
     if show_corner_peak {
         let peak_txt = if peak_linear > 0.0004 {
             format!("{peak_db:.1}")
         } else {
-            "---".to_string()
+            "-∞".to_string()
         };
         let peak_col = if peak_db >= -1.0 {
-            Color32::from_rgb(0xf8, 0x71, 0x71)
+            Color32::from_rgb(0xef, 0x44, 0x44)
         } else {
-            label_color
+            tokens.text_weak
         };
         painter.text(
-            Pos2::new(rect.right() - 2.0, track_bottom),
-            Align2::RIGHT_CENTER,
+            Pos2::new(rect.right() - 10.0, rect.top() + 8.0),
+            Align2::RIGHT_TOP,
             peak_txt,
-            FontId::monospace(8.5),
+            FontId::monospace(10.0),
             peak_col,
         );
     }
@@ -701,8 +533,6 @@ pub fn studio_fader(
     changed
 }
 
-/// Converts vertical mouse-wheel / trackpad scroll into discrete ±1 steps and
-/// clears the vertical scroll delta so parent `ScrollArea` containers stay still.
 fn consume_scroll_steps(ui: &mut Ui, acc_id: egui::Id) -> i32 {
     let mut discrete_steps = 0i32;
     let mut point_dy = 0.0_f32;
@@ -759,7 +589,6 @@ fn consume_scroll_steps(ui: &mut Ui, acc_id: egui::Id) -> i32 {
     discrete_steps
 }
 
-/// Full-width colored HW/BUS routing toggle pill button.
 pub fn send_pill_button(
     ui: &mut Ui,
     label: &str,
@@ -772,54 +601,38 @@ pub fn send_pill_button(
     let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
     let painter = ui.painter_at(rect);
 
-    let accent = rgb(color_rgb);
     let bg = if active {
-        if response.hovered() {
-            blend(accent, Color32::WHITE, 0.10)
-        } else {
-            accent
-        }
+        rgba(color_rgb, if tokens.dark { 55 } else { 190 })
     } else if response.hovered() {
-        blend(tokens.bg_inset, accent, 0.22)
+        if tokens.dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+        } else {
+            Color32::from_rgba_unmultiplied(15, 23, 42, 12)
+        }
     } else {
-        blend(tokens.bg_inset, accent, 0.07)
-    };
-    let border_col = if active {
-        accent
-    } else {
-        rgba(color_rgb, if tokens.dark { 96 } else { 138 })
-    };
-    let text_col = if active {
-        Color32::from_rgb(0x06, 0x09, 0x0c)
-    } else if tokens.dark {
-        blend(tokens.text_strong, accent, 0.65)
-    } else {
-        blend(Color32::from_rgb(0x0f, 0x17, 0x2a), accent, 0.55)
+        tokens.bg_inset
     };
 
-    painter.rect_filled(rect, CornerRadius::same(5), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(5),
-        Stroke::new(1.0_f32, border_col),
-        StrokeKind::Inside,
-    );
+    let border = if active {
+        rgba(color_rgb, 210)
+    } else {
+        tokens.border_soft
+    };
 
-    let max_chars = ((w / 6.8) as usize).max(4);
-    let short = truncate_chars(&label.to_uppercase(), max_chars);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        short,
-        FontId::proportional(9.2),
-        text_col,
-    );
+    let fg = if active {
+        Color32::WHITE
+    } else if response.hovered() {
+        tokens.text_strong
+    } else {
+        tokens.text_weak
+    };
 
+    painter.rect_filled(rect, CornerRadius::same(4), bg);
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, border), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(8.5), fg);
     response
 }
 
-/// Compact rounded pill button for M / S / FX.
-#[allow(clippy::too_many_arguments)]
 pub fn pill_action_button(
     ui: &mut Ui,
     label: &str,
@@ -860,51 +673,29 @@ pub fn pill_action_button(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(9.8),
+        FontId::monospace(9.5),
         fg,
     );
-
     response
 }
 
-/// Bottom purple-tinted `• DSP` quick-open pill button on each input strip.
 pub fn bottom_dsp_pill(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Response {
-    let w = ui.available_width().max(40.0);
-    let h = 23.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::click());
     let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
 
-    let purple = Color32::from_rgb(0xa7, 0x8b, 0xfa);
-    let bg = if response.hovered() {
-        Color32::from_rgba_unmultiplied(139, 92, 246, 48)
+    let bg = if hovered {
+        blend(tokens.bg_inset, tokens.accent_mint, 0.16)
     } else {
-        Color32::from_rgba_unmultiplied(139, 92, 246, 24)
+        tokens.bg_inset
     };
-    let border = Color32::from_rgba_unmultiplied(
-        139,
-        92,
-        246,
-        if response.hovered() { 190 } else { 105 },
-    );
-    let fg = if tokens.dark {
-        blend(tokens.text_strong, purple, 0.65)
-    } else {
-        Color32::from_rgb(0x5b, 0x21, 0xb6)
-    };
+    let border = if hovered { tokens.accent_mint } else { tokens.border_soft };
+    let fg = if hovered { tokens.accent_mint } else { tokens.text_weak };
 
-    painter.rect_filled(rect, CornerRadius::same(12), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(12),
-        Stroke::new(1.0_f32, border),
-        StrokeKind::Inside,
-    );
-
-    let cx = rect.center().x;
-    let cy = rect.center().y;
-    painter.circle_filled(Pos2::new(cx - if count > 0 { 19.0 } else { 15.0 }, cy), 2.3, purple);
+    painter.rect_filled(rect, CornerRadius::same(4), bg);
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, border), StrokeKind::Inside);
     painter.text(
-        Pos2::new(cx + 3.0, cy),
+        rect.center(),
         Align2::CENTER_CENTER,
         if count > 0 { format!("DSP {count}") } else { "DSP".to_string() },
         FontId::proportional(9.5),
@@ -914,7 +705,6 @@ pub fn bottom_dsp_pill(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Respon
     response
 }
 
-/// Compact section header with uppercase title and `- [count] +` stepper.
 pub fn section_header_stepper(
     ui: &mut Ui,
     title: &str,
@@ -1027,7 +817,6 @@ pub fn eq_editor_ui(
 
     ui.add_space(6.0);
 
-    // Frequency response canvas strictly bounded to available modal width
     let plot_w = ui.available_width().clamp(180.0, 960.0);
     let plot_h = (ui.available_height() * 0.42).clamp(112.0, 200.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(plot_w, plot_h), Sense::drag());
@@ -1065,7 +854,6 @@ pub fn eq_editor_ui(
         (14.0 - t * 28.0).clamp(-12.0, 12.0)
     };
 
-    // Grid lines
     let grid_col = tokens.border_soft.linear_multiply(0.75);
     for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
         let y = db_to_y(db);
@@ -1115,7 +903,6 @@ pub fn eq_editor_ui(
         );
     }
 
-    // Combined frequency response curve + glow + subtle fill relative to bottom edge
     let steps = 112;
     let mut pts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
@@ -1157,7 +944,6 @@ pub fn eq_editor_ui(
 
     painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, curve_col)));
 
-    // Drag / scroll interaction on nearest band node
     let drag_id = ui.make_persistent_id("eq_drag_band");
     let mut active_drag: Option<usize> = ui.data_mut(|d| d.get_temp(drag_id));
 
@@ -1213,12 +999,12 @@ pub fn eq_editor_ui(
     }
 
     let band_colors: [Color32; 6] = [
-        Color32::from_rgb(0xc0, 0x84, 0xfc), // Violet
-        Color32::from_rgb(0xf4, 0x72, 0xb6), // Pink
-        Color32::from_rgb(0x22, 0xd3, 0xee), // Cyan
-        Color32::from_rgb(0x2e, 0xe6, 0xa6), // Mint
-        Color32::from_rgb(0xf5, 0x9e, 0x0b), // Amber
-        Color32::from_rgb(0x60, 0xa5, 0xfa), // Blue
+        Color32::from_rgb(0xc0, 0x84, 0xfc),
+        Color32::from_rgb(0xf4, 0x72, 0xb6),
+        Color32::from_rgb(0x22, 0xd3, 0xee),
+        Color32::from_rgb(0x2e, 0xe6, 0xa6),
+        Color32::from_rgb(0xf5, 0x9e, 0x0b),
+        Color32::from_rgb(0x60, 0xa5, 0xfa),
     ];
     for (idx, b) in bands.iter().enumerate() {
         let p = Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db));
@@ -1234,7 +1020,6 @@ pub fn eq_editor_ui(
 
     ui.add_space(10.0);
 
-    // Responsive studio vertical strip cards + trailing "+ ADD BAND" card
     let show_add = bands.len() < 12;
     let total_cards = bands.len() + usize::from(show_add);
     let cards_avail_w = (plot_w - 4.0).max(160.0);
@@ -1391,7 +1176,6 @@ fn eq_band_strip_card(
         Stroke::new(1.0_f32, tokens.border_soft),
         StrokeKind::Inside,
     );
-    // Thick colored left accent bar matching the studio strip screenshot
     let left_bar = Rect::from_min_size(card_rect.left_top(), Vec2::new(3.5, card_rect.height()));
     p.rect_filled(left_bar, CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, accent);
 
@@ -1404,7 +1188,6 @@ fn eq_band_strip_card(
     let cu = &mut child_ui;
     cu.spacing_mut().item_spacing.y = 5.0;
 
-    // Top bar: color dot toggle + 6-dot grip + optional delete X
     cu.horizontal(|ui| {
         let (dot_r, dot_resp) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::click());
         ui.painter().circle_filled(dot_r.center(), 4.5, accent);
@@ -1451,7 +1234,6 @@ fn eq_band_strip_card(
         }
     });
 
-    // Column headers: FREQ | GAIN | Q
     let col_w = ((inner.width() - 8.0) / 3.0).max(24.0);
     cu.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1471,7 +1253,6 @@ fn eq_band_strip_card(
         }
     });
 
-    // 3 vertical studio sliders with tick marks + white pill thumb
     let slider_h = (card_h - 108.0).clamp(80.0, 148.0);
     cu.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1510,7 +1291,6 @@ fn eq_band_strip_card(
         );
     });
 
-    // 3 compact value boxes below sliders
     let freq_str = if b.freq_hz >= 1000.0 {
         format!("{:.1}k", b.freq_hz / 1000.0)
     } else {
@@ -1551,7 +1331,6 @@ fn eq_band_strip_card(
         }
     });
 
-    // Full-width colored bottom filter-type pill dropdown
     let btn_w = inner.width();
     let (btn_rect, btn_resp) = cu.allocate_exact_size(Vec2::new(btn_w, 24.0), Sense::click());
     let btn_bg = if btn_resp.hovered() {
@@ -1636,7 +1415,6 @@ fn eq_vert_slider(
     };
     p.line_segment([Pos2::new(tx, top), Pos2::new(tx, bot)], Stroke::new(2.0_f32, track_col));
 
-    // Subtle horizontal tick marks along the right side of each vertical slider track
     for t in [0.16, 0.34, 0.50, 0.66, 0.84] {
         let ty = top + t * (bot - top);
         let len = if (t - 0.50_f32).abs() < 0.02 { 5.0 } else { 3.5 };
@@ -1704,7 +1482,6 @@ fn eq_vert_slider(
     changed
 }
 
-/// Draggable vertical divider bar between console sections (INPUTS | HARDWARE | BUSES).
 pub fn section_divider_handle(
     ui: &mut Ui,
     height: f32,
@@ -1751,7 +1528,6 @@ pub fn section_divider_handle(
     (delta, resp.double_clicked())
 }
 
-/// Subtle right-edge resize handle for individual channel strips.
 pub fn strip_resize_edge(
     ui: &mut Ui,
     height: f32,
@@ -1793,7 +1569,6 @@ pub fn strip_resize_edge(
     (delta, resp.double_clicked())
 }
 
-/// Minimal empty-section slot shown when HARDWARE or BUSES has 0 channels so headers never crowd together.
 pub fn empty_section_placeholder(ui: &mut Ui, width: f32, height: f32, tokens: ThemeTokens) {
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(width.max(112.0), height.max(200.0)), Sense::hover());
@@ -1814,11 +1589,91 @@ pub fn empty_section_placeholder(ui: &mut Ui, width: f32, height: f32, tokens: T
         Align2::CENTER_CENTER,
         "—",
         FontId::proportional(14.0),
-        tokens.text_weak.linear_multiply(0.5),
+        tokens.text_weak,
     );
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+pub fn window_control_button(
+    ui: &mut Ui,
+    kind: WinBtnKind,
+    tooltip: &str,
+    tokens: ThemeTokens,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(38.0, 28.0), Sense::click());
+    let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
+
+    let is_close = matches!(kind, WinBtnKind::Close);
+    let bg = if hovered {
+        if is_close {
+            Color32::from_rgb(0xe8, 0x11, 0x23)
+        } else if tokens.dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+        } else {
+            Color32::from_rgba_unmultiplied(15, 23, 42, 12)
+        }
+    } else {
+        Color32::TRANSPARENT
+    };
+
+    if hovered {
+        painter.rect_filled(rect, CornerRadius::ZERO, bg);
+    }
+
+    let col = if hovered && is_close {
+        Color32::WHITE
+    } else if hovered {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+
+    let c = rect.center();
+    match kind {
+        WinBtnKind::Minimize => {
+            painter.line_segment(
+                [Pos2::new(c.x - 4.5, c.y), Pos2::new(c.x + 4.5, c.y)],
+                Stroke::new(1.2_f32, col),
+            );
+        }
+        WinBtnKind::Maximize => {
+            painter.rect_stroke(
+                Rect::from_center_size(c, Vec2::new(9.5, 9.5)),
+                CornerRadius::same(1),
+                Stroke::new(1.2_f32, col),
+                StrokeKind::Inside,
+            );
+        }
+        WinBtnKind::Restore => {
+            painter.rect_stroke(
+                Rect::from_center_size(c + Vec2::new(1.0, -1.0), Vec2::new(8.0, 8.0)),
+                CornerRadius::same(1),
+                Stroke::new(1.0_f32, col),
+                StrokeKind::Inside,
+            );
+            painter.rect_stroke(
+                Rect::from_center_size(c + Vec2::new(-1.0, 1.0), Vec2::new(8.0, 8.0)),
+                CornerRadius::same(1),
+                Stroke::new(1.0_f32, col),
+                StrokeKind::Inside,
+            );
+        }
+        WinBtnKind::Close => {
+            painter.line_segment(
+                [Pos2::new(c.x - 4.5, c.y - 4.5), Pos2::new(c.x + 4.5, c.y + 4.5)],
+                Stroke::new(1.3_f32, col),
+            );
+            painter.line_segment(
+                [Pos2::new(c.x - 4.5, c.y + 4.5), Pos2::new(c.x + 4.5, c.y - 4.5)],
+                Stroke::new(1.3_f32, col),
+            );
+        }
+    }
+
+    response.on_hover_text(tooltip)
+}
+
+#[derive(Clone, Copy)]
 pub enum WinBtnKind {
     Minimize,
     Maximize,
@@ -1826,212 +1681,6 @@ pub enum WinBtnKind {
     Close,
 }
 
-/// Crisp vector-painted frameless window caption button (Minimize, Maximize, Restore, Close).
-pub fn window_control_button(
-    ui: &mut Ui,
-    kind: WinBtnKind,
-    tooltip: &str,
-    tokens: ThemeTokens,
-) -> Response {
-    let w = 42.0;
-    let h = 38.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-    let painter = ui.painter_at(rect);
-    let hovered = response.hovered();
-    let pressed = response.is_pointer_button_down_on();
-
-    let (bg, icon_col) = if kind == WinBtnKind::Close {
-        if pressed {
-            (Color32::from_rgb(0xc4, 0x1e, 0x2a), Color32::WHITE)
-        } else if hovered {
-            (Color32::from_rgb(0xe8, 0x11, 0x23), Color32::WHITE)
-        } else {
-            (Color32::TRANSPARENT, tokens.text_mid)
-        }
-    } else if pressed {
-        (
-            if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 34)
-            } else {
-                Color32::from_rgba_unmultiplied(15, 23, 42, 28)
-            },
-            tokens.text_strong,
-        )
-    } else if hovered {
-        (
-            if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 20)
-            } else {
-                Color32::from_rgba_unmultiplied(15, 23, 42, 16)
-            },
-            tokens.text_strong,
-        )
-    } else {
-        (Color32::TRANSPARENT, tokens.text_mid)
-    };
-
-    if bg != Color32::TRANSPARENT {
-        painter.rect_filled(rect, CornerRadius::ZERO, bg);
-    }
-
-    let c = rect.center();
-    let stroke = Stroke::new(1.15_f32, icon_col);
-    match kind {
-        WinBtnKind::Minimize => {
-            painter.line_segment(
-                [Pos2::new(c.x - 5.0, c.y + 0.5), Pos2::new(c.x + 5.0, c.y + 0.5)],
-                stroke,
-            );
-        }
-        WinBtnKind::Maximize => {
-            let box_r = Rect::from_center_size(c, Vec2::new(9.5, 9.5));
-            painter.rect_stroke(box_r, CornerRadius::ZERO, stroke, StrokeKind::Middle);
-        }
-        WinBtnKind::Restore => {
-            // Back overlapping square (top-right offset)
-            let bx = c.x + 1.5;
-            let by = c.y - 1.5;
-            painter.line_segment(
-                [Pos2::new(bx - 3.5, by - 4.0), Pos2::new(bx + 4.0, by - 4.0)],
-                stroke,
-            );
-            painter.line_segment(
-                [Pos2::new(bx + 4.0, by - 4.0), Pos2::new(bx + 4.0, by + 3.5)],
-                stroke,
-            );
-            // Front square (bottom-left offset)
-            let front = Rect::from_center_size(Pos2::new(c.x - 1.2, c.y + 1.2), Vec2::new(7.8, 7.8));
-            painter.rect_stroke(front, CornerRadius::ZERO, stroke, StrokeKind::Middle);
-        }
-        WinBtnKind::Close => {
-            let d = 4.6_f32;
-            painter.line_segment(
-                [Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)],
-                stroke,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x + d, c.y - d), Pos2::new(c.x - d, c.y + d)],
-                stroke,
-            );
-        }
-    }
-
-    response.on_hover_text(tooltip)
-}
-
-/// Thin vector-drawn settings gear button matching the studio title bar chrome.
-pub fn settings_gear_button(
-    ui: &mut Ui,
-    active: bool,
-    tooltip: &str,
-    tokens: ThemeTokens,
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
-    let painter = ui.painter_at(rect);
-    let hovered = response.hovered();
-
-    if active {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(6),
-            blend(tokens.bg_topbar, tokens.accent_mint, 0.16),
-        );
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(6),
-            Stroke::new(1.0_f32, tokens.accent_mint.linear_multiply(0.55)),
-            StrokeKind::Inside,
-        );
-    } else if hovered {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(6),
-            if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 16)
-            } else {
-                Color32::from_rgba_unmultiplied(15, 23, 42, 12)
-            },
-        );
-    }
-
-    let col = if active {
-        tokens.accent_mint
-    } else if hovered {
-        tokens.text_strong
-    } else {
-        tokens.text_mid
-    };
-
-    let c = rect.center();
-    let stroke = Stroke::new(1.25_f32, col);
-    painter.circle_stroke(c, 4.6, stroke);
-    painter.circle_stroke(c, 2.0, Stroke::new(1.15_f32, col));
-    for i in 0..8 {
-        let ang = (i as f32) * (std::f32::consts::TAU / 8.0);
-        let dir = Vec2::new(ang.cos(), ang.sin());
-        painter.line_segment([c + dir * 4.8, c + dir * 7.2], Stroke::new(1.55_f32, col));
-    }
-
-    response.on_hover_text(tooltip)
-}
-
-/// Compact vector-drawn sun / moon theme toggle button for the frameless title bar.
-pub fn theme_toggle_icon_button(
-    ui: &mut Ui,
-    is_dark: bool,
-    tooltip: &str,
-    tokens: ThemeTokens,
-) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
-    let painter = ui.painter_at(rect);
-    let hovered = response.hovered();
-
-    let hover_bg = if tokens.dark {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
-    } else {
-        Color32::from_rgba_unmultiplied(15, 23, 42, 12)
-    };
-    if hovered {
-        painter.rect_filled(rect, CornerRadius::same(6), hover_bg);
-    }
-
-    let col = if hovered {
-        tokens.text_strong
-    } else {
-        tokens.text_mid
-    };
-    let c = rect.center();
-
-    if is_dark {
-        // Sun icon (switches to light)
-        painter.circle_stroke(c, 3.3, Stroke::new(1.2_f32, col));
-        for i in 0..8 {
-            let ang = (i as f32) * (std::f32::consts::TAU / 8.0);
-            let dir = Vec2::new(ang.cos(), ang.sin());
-            painter.line_segment([c + dir * 5.2, c + dir * 6.9], Stroke::new(1.15_f32, col));
-        }
-    } else {
-        // Vector crescent moon outline (clean over translucent frosted backgrounds)
-        let mut pts = Vec::with_capacity(20);
-        for i in 0..=11 {
-            let t = i as f32 / 11.0;
-            let ang = -0.75 + t * (std::f32::consts::PI * 1.48);
-            pts.push(c + Vec2::new(ang.cos(), ang.sin()) * 5.2);
-        }
-        for i in (0..=8).rev() {
-            let t = i as f32 / 8.0;
-            let ang = -0.55 + t * (std::f32::consts::PI * 1.15);
-            pts.push(Pos2::new(c.x + 2.4, c.y - 1.2) + Vec2::new(ang.cos(), ang.sin()) * 4.2);
-        }
-        painter.add(egui::Shape::closed_line(pts, Stroke::new(1.25_f32, col)));
-    }
-
-    response.on_hover_text(tooltip)
-}
-
-/// Sleek borderless monospace telemetry button in the custom header bar
-/// (e.g. `MASTER CLOCK ⌄`, `HW 10.7 MS`, `BUS 11.2 MS`, `● ONLINE`).
-#[allow(clippy::too_many_arguments)]
 pub fn header_telemetry_button(
     ui: &mut Ui,
     text: &str,
@@ -2041,224 +1690,85 @@ pub fn header_telemetry_button(
     text_color: Color32,
     tokens: ThemeTokens,
 ) -> Response {
-    let font = FontId::monospace(10.5);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), text_color);
-    let dot_w = if status_dot.is_some() { 13.0 } else { 0.0 };
-    let chev_w = if has_chevron { 14.0 } else { 0.0 };
-    let pad_x = 7.0;
-    let w = (galley.size().x + dot_w + chev_w + pad_x * 2.0).max(28.0);
-    let h = 24.0;
-
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let font = FontId::monospace(10.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, text_color);
+    let w = galley.size().x + 14.0 + if has_chevron { 10.0 } else { 0.0 } + if status_dot.is_some() { 12.0 } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
 
-    if active {
+    if active || hovered {
         painter.rect_filled(
             rect,
-            CornerRadius::same(5),
-            if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 18)
-            } else {
-                Color32::from_rgba_unmultiplied(15, 23, 42, 16)
-            },
-        );
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(5),
-            Stroke::new(1.0_f32, tokens.border),
-            StrokeKind::Inside,
-        );
-    } else if hovered {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(5),
-            if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 11)
+            CornerRadius::same(4),
+            if active {
+                blend(tokens.bg_topbar, tokens.accent_mint, 0.18)
+            } else if tokens.dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 14)
             } else {
                 Color32::from_rgba_unmultiplied(15, 23, 42, 10)
             },
         );
     }
 
-    let mut x = rect.left() + pad_x;
-    let cy = rect.center().y;
+    let mut x = rect.left() + 7.0;
     if let Some(dot_col) = status_dot {
-        // Subtle glow ring behind the online indicator dot
-        painter.circle_filled(Pos2::new(x + 3.5, cy), 5.6, dot_col.linear_multiply(0.18));
-        painter.circle_filled(Pos2::new(x + 3.5, cy), 3.3, dot_col);
-        x += dot_w;
+        painter.circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, dot_col);
+        x += 10.0;
     }
-
-    let fg = if active || hovered {
-        tokens.text_strong
-    } else {
-        text_color
-    };
-    painter.text(Pos2::new(x, cy), Align2::LEFT_CENTER, text, font, fg);
-    x += galley.size().x;
+    painter.galley(Pos2::new(x, rect.center().y - galley.size().y * 0.5), galley, Color32::PLACEHOLDER);
+    x += galley.size().x + 4.0;
 
     if has_chevron {
-        let cx = x + 8.0;
-        let chev_stroke = Stroke::new(1.25_f32, fg.linear_multiply(0.85));
-        painter.line_segment(
-            [Pos2::new(cx - 3.6, cy - 1.6), Pos2::new(cx, cy + 2.0)],
-            chev_stroke,
-        );
-        painter.line_segment(
-            [Pos2::new(cx, cy + 2.0), Pos2::new(cx + 3.6, cy - 1.6)],
-            chev_stroke,
+        painter.text(
+            Pos2::new(x + 2.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            "⌄",
+            FontId::monospace(9.5),
+            text_color,
         );
     }
 
     response
 }
 
-/// Subtle middle-dot separator (`·`) used between header telemetry readouts.
 pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 24.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(12.0, 24.0), Sense::hover());
     ui.painter().circle_filled(
         rect.center(),
-        1.1,
+        1.5,
         tokens.text_weak.linear_multiply(0.55),
     );
 }
 
-/// Crisp iOS-style purple toggle switch used throughout the Settings view.
-pub fn ios_toggle_switch(ui: &mut Ui, value: &mut bool, tokens: ThemeTokens) -> Response {
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::click());
-    if response.clicked() {
-        *value = !*value;
-        response.mark_changed();
-    }
+pub fn dsp_stats_button(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(64.0, 20.0), Sense::click());
     let painter = ui.painter_at(rect);
+    let hovered = response.hovered();
 
-    let bg = if *value {
-        if response.hovered() {
-            blend(tokens.accent_purple, Color32::WHITE, 0.14)
-        } else {
-            tokens.accent_purple
-        }
-    } else if response.hovered() {
-        blend(tokens.bg_inset, tokens.text_strong, 0.12)
-    } else {
-        tokens.bg_inset
-    };
-    let border = if *value {
-        tokens.accent_purple
-    } else {
-        tokens.border
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(10), bg);
-    painter.rect_stroke(
+    let fg = if hovered { tokens.text_strong } else { tokens.text_weak };
+    painter.rect_filled(
         rect,
-        CornerRadius::same(10),
-        Stroke::new(1.0_f32, border),
-        StrokeKind::Inside,
-    );
-
-    let cx = if *value {
-        rect.right() - 10.0
-    } else {
-        rect.left() + 10.0
-    };
-    painter.circle_filled(
-        Pos2::new(cx, rect.center().y),
-        7.0,
-        if *value {
-            Color32::WHITE
+        CornerRadius::same(4),
+        if hovered {
+            blend(tokens.bg_strip, tokens.text_strong, 0.12)
         } else {
-            tokens.text_mid
+            tokens.bg_strip
         },
     );
-    response
-}
-
-/// Purple-highlighted navigation pill button matching the Settings sub-tabs.
-pub fn purple_tab_pill(
-    ui: &mut Ui,
-    label: &str,
-    active: bool,
-    height: f32,
-    tokens: ThemeTokens,
-) -> Response {
-    let font = FontId::proportional(11.5);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), tokens.text_strong);
-    let w = (galley.size().x + 24.0).max(76.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
-    let painter = ui.painter_at(rect);
-
-    let bg = if active {
-        blend(tokens.bg_card, tokens.accent_purple, 0.24)
-    } else if response.hovered() {
-        blend(tokens.bg_inset, tokens.text_strong, 0.08)
-    } else {
-        blend(tokens.bg_inset, tokens.bg_card, 0.50)
-    };
-    let border = if active {
-        tokens.accent_purple
-    } else if response.hovered() {
-        tokens.text_weak
-    } else {
-        tokens.border
-    };
-    let fg = if active {
-        tokens.text_strong
-    } else {
-        tokens.text_mid
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(7), bg);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(7),
-        Stroke::new(1.0_f32, border),
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, if hovered { tokens.text_weak } else { tokens.border_soft }),
         StrokeKind::Inside,
     );
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, fg);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        if count > 0 { format!("DSP {count}") } else { "DSP".to_string() },
+        FontId::proportional(9.5),
+        fg,
+    );
+
     response
 }
-
-/// Compact pill badge (e.g. `NATIVE`, `Active`, `VST3: 0`, `Up to Date`, `MIT License`).
-pub fn status_badge_pill(
-    ui: &mut Ui,
-    text: &str,
-    accent: Color32,
-    filled: bool,
-    tokens: ThemeTokens,
-) {
-    let font = FontId::proportional(9.8);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), accent);
-    let w = galley.size().x + 14.0;
-    let h = 19.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    let painter = ui.painter_at(rect);
-
-    let bg = if filled {
-        blend(tokens.bg_inset, accent, 0.25)
-    } else {
-        blend(tokens.bg_inset, accent, 0.10)
-    };
-    let border = accent.linear_multiply(if filled { 0.85 } else { 0.45 });
-    let fg = if filled {
-        tokens.text_strong
-    } else {
-        blend(tokens.text_mid, accent, 0.65)
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(9), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(9),
-        Stroke::new(1.0_f32, border),
-        StrokeKind::Inside,
-    );
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, fg);
-}
-
-

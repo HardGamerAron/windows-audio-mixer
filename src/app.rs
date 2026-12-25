@@ -11,9 +11,9 @@ use crate::ui_widgets::{
     blend, bottom_dsp_pill, build_glass_backdrop_image, dsp_stats_button, empty_section_placeholder,
     fx_patch_button, header_sep_dot, header_telemetry_button, paint_glass_backdrop_texture,
     paint_glass_sheen, paint_mute_glow, pill_action_button, purple_tab_pill, rgb, rgba,
-    section_divider_handle, section_header_stepper, send_pill_button, settings_gear_button,
+    section_divider_handle, section_header_stepper, send_pill_button,
     status_badge_pill, strip_resize_edge, studio_fader, subtle_close_button,
-    theme_toggle_icon_button, top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
+    top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
     WinBtnKind,
 };
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Stroke, StrokeKind, Vec2};

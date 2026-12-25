@@ -817,7 +817,16 @@ impl AppConfig {
                 ch.dsp.push(node(NodeKind::Gate, Some(vec![fx.gate_threshold_db, 120.0]), None));
             }
             if fx.comp_enabled {
-                let p = vec![fx.comp_threshold_db, fx.comp_ratio, fx.comp_makeup_db];
+                let p = vec![
+                    fx.comp_threshold_db,
+                    fx.comp_ratio,
+                    10.0,
+                    80.0,
+                    6.0,
+                    fx.comp_makeup_db,
+                    20.0,
+                    20000.0,
+                ];
                 ch.dsp.push(node(NodeKind::Compressor, Some(p), None));
             }
             if fx.eq_enabled && audible(&fx.eq_bands) {

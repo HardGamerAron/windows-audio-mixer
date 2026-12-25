@@ -1,5 +1,5 @@
 use crate::dsp::{soft_limit, StereoRingBuffer};
-use crate::fx::NodeProc;
+use crate::fx::{NodeMeter, NodeMeterSnap, NodeProc};
 use crate::model::{db_to_gain, AppConfig, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_SILENT_ID};
 use crate::nodes::DspNode;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -161,6 +161,7 @@ pub struct AudioEngine {
     pub last_error: Option<String>,
     live_params: Arc<Mutex<LiveParams>>,
     procs: HashMap<u64, Arc<Mutex<NodeProc>>>,
+    node_meters: HashMap<u64, Arc<NodeMeter>>,
     streams: Vec<Stream>,
     param_version: u64,
 }
@@ -180,11 +181,31 @@ impl AudioEngine {
             last_error: None,
             live_params: Arc::new(Mutex::new(LiveParams::default())),
             procs: HashMap::new(),
+            node_meters: HashMap::new(),
             streams: Vec::new(),
             param_version: 1,
         };
         engine.refresh_devices();
         engine
+    }
+
+    pub fn node_meter(&self, id: u64) -> Option<NodeMeterSnap> {
+        if !self.running {
+            return None;
+        }
+        self.node_meters.get(&id).map(|m| m.snapshot())
+    }
+
+    pub fn set_node_audition(&self, id: u64, mode: u8) {
+        if let Some(m) = self.node_meters.get(&id) {
+            m.audition.store(mode, Ordering::Relaxed);
+        }
+    }
+
+    pub fn clear_all_auditions(&self) {
+        for m in self.node_meters.values() {
+            m.audition.store(0, Ordering::Relaxed);
+        }
     }
 
     pub fn nominal_buffer_ms(&self) -> f32 {
@@ -280,7 +301,9 @@ impl AudioEngine {
             .collect();
         let sr = self.active_sample_rate as f32;
         let mut old = std::mem::take(&mut self.procs);
+        let mut old_meters = std::mem::take(&mut self.node_meters);
         let procs = &mut self.procs;
+        let node_meters = &mut self.node_meters;
         let mut chain = |nodes: &[DspNode]| -> Vec<LiveNode> {
             nodes
                 .iter()
@@ -288,6 +311,11 @@ impl AudioEngine {
                     let proc = old
                         .remove(&n.id)
                         .unwrap_or_else(|| Arc::new(Mutex::new(NodeProc::new(n, sr))));
+                    if let Some(m) = old_meters.remove(&n.id) {
+                        node_meters.insert(n.id, m);
+                    } else if let Ok(p) = proc.lock() {
+                        node_meters.insert(n.id, p.meter.clone());
+                    }
                     procs.insert(n.id, proc.clone());
                     (n, proc)
                 })
@@ -357,6 +385,7 @@ impl AudioEngine {
         self.last_error = None;
         // Processors depend on the sample rate, so they are built once it is known.
         self.procs.clear();
+        self.node_meters.clear();
 
         let host = cpal::default_host();
 

@@ -20,6 +20,8 @@ const fn c(label: &'static str, choices: &'static [&'static str], default: f32) 
 }
 
 const OFF_ON: &[&str] = &["Off", "On"];
+const PHASE_MODE: &[&str] = &["Normal", "Inverted"];
+const DEESS_MODE: &[&str] = &["Wideband", "Split-band"];
 
 macro_rules! catalogue {
     ($($cat:literal { $($kind:ident, $name:literal, $desc:literal, [$($param:expr),*];)* })*) => {
@@ -48,18 +50,41 @@ macro_rules! catalogue {
 catalogue! {
     "UTILITY" {
         Passthrough, "Passthrough", "Leaves the sound unchanged. Use it to compare against a real effect.", [];
-        NoiseSuppression, "Noise Suppression", "Removes background noise, like fans, typing and traffic, from your voice.", [p("Amount %", 0.0, 100.0, 100.0)];
-        Gain, "Gain", "Turns the sound up or down, moves it left or right, or makes it mono.", [p("Gain dB", -24.0, 24.0, 0.0), p("Pan", -1.0, 1.0, 0.0), c("Mono", OFF_ON, 0.0)];
+        NoiseSuppression, "Noise Suppression", "Removes background noise, like fans, typing and traffic, from your voice.", [p("Mix %", 0.0, 100.0, 86.0)];
+        Gain, "Gain", "Turns the sound up or down, moves it left or right, or flips polarity.", [p("Gain dB", -24.0, 24.0, 0.0), p("Pan", -1.0, 1.0, 0.0), c("Phase Invert", PHASE_MODE, 0.0)];
     }
     "DYNAMICS" {
         SidechainCompressor, "Sidechain Compressor", "Turns this channel down while you talk on the channel you pick, then brings it back up.", [p("Threshold dB", -60.0, 0.0, -32.0), p("Reduction dB", 0.0, 36.0, 12.0), p("Release ms", 50.0, 1500.0, 350.0)];
         Gate, "Gate", "Silences your mic between words, so background noise drops out when you stop talking.", [p("Threshold dB", -80.0, -10.0, -48.0), p("Release ms", 20.0, 600.0, 120.0)];
-        Compressor, "Compressor", "Evens out your volume. Loud parts come down and quiet parts come up.", [p("Threshold dB", -48.0, 0.0, -18.0), p("Ratio", 1.0, 12.0, 3.0), p("Makeup dB", 0.0, 18.0, 0.0)];
-        Limiter, "Limiter", "Keeps your sound under a set level, so loud moments never distort.", [p("Ceiling dB", -24.0, 0.0, -1.0), p("Release ms", 10.0, 500.0, 80.0)];
+        Compressor, "Compressor", "Evens out your volume. Loud parts come down and quiet parts come up.", [
+            p("Threshold dB", -48.0, 0.0, -18.0),
+            p("Ratio", 1.0, 12.0, 3.0),
+            p("Attack ms", 0.5, 100.0, 10.0),
+            p("Release ms", 10.0, 1000.0, 80.0),
+            p("Knee dB", 0.0, 24.0, 6.0),
+            p("Makeup Gain dB", 0.0, 24.0, 0.0),
+            p("Sidechain HP Hz", 20.0, 2000.0, 20.0),
+            p("Sidechain LP Hz", 200.0, 20000.0, 20000.0)
+        ];
+        Limiter, "Limiter", "Keeps your sound under a set level, so loud moments never distort.", [p("Ceiling dB", -24.0, 0.0, -2.5), p("Release ms", 10.0, 500.0, 50.0), p("Attack ms", 0.1, 50.0, 0.5)];
         DownwardExpander, "Downward Expander", "Turns down quiet background sound between words. Gentler than a gate.", [p("Threshold dB", -70.0, -10.0, -42.0), p("Ratio", 1.0, 4.0, 2.0)];
         UpwardExpander, "Upward Expander", "Makes loud moments louder, for more punch.", [p("Threshold dB", -48.0, 0.0, -18.0), p("Ratio", 1.0, 3.0, 1.5)];
-        DeEsser, "De-esser", "Softens harsh \"s\" and \"sh\" sounds.", [p("Threshold dB", -60.0, 0.0, -30.0), p("Frequency Hz", 3000.0, 10000.0, 6000.0), p("Max cut dB", 0.0, 24.0, 10.0)];
-        Transient, "Transient", "Makes the start of each word sharper or softer, and the sound after it fuller or tighter.", [p("Attack %", -100.0, 100.0, 30.0), p("Sustain %", -100.0, 100.0, 0.0)];
+        DeEsser, "De-esser", "Softens harsh \"s\" and \"sh\" sounds.", [
+            p("Threshold dB", -60.0, 0.0, -28.0),
+            p("Range dB", 0.0, 24.0, 9.0),
+            p("Frequency Hz", 2000.0, 15000.0, 6500.0),
+            p("Bandwidth x", 0.5, 4.0, 1.5),
+            c("Mode", DEESS_MODE, 1.0),
+            p("Ratio", 1.0, 12.0, 6.0),
+            p("Attack ms", 0.1, 20.0, 1.0),
+            p("Release ms", 10.0, 300.0, 60.0)
+        ];
+        Transient, "Transient", "Makes the start of each word sharper or softer, and the sound after it fuller or tighter.", [
+            p("Attack %", -100.0, 100.0, 0.0),
+            p("Sustain %", -100.0, 100.0, 0.0),
+            p("Mix %", 0.0, 100.0, 100.0),
+            p("Sensitivity dB", 0.0, 24.0, 6.0)
+        ];
     }
     "EQ & FILTER" {
         SidechainEq, "Sidechain EQ", "Makes room for your voice. While you talk on the channel you pick, this channel gets quieter only where it clashes with your voice.", [p("Amount %", 0.0, 100.0, 70.0), p("Sensitivity dB", -60.0, -10.0, -36.0)];
@@ -144,6 +169,18 @@ impl DspNode {
             params: kind.params().iter().map(|p| p.default).collect(),
             eq_bands: if kind == NodeKind::Eq { default_eq_bands() } else { Vec::new() },
             sidechain: None,
+        }
+    }
+
+    pub fn ensure_params(&mut self) {
+        let specs = self.kind.params();
+        if self.params.len() < specs.len() {
+            for spec in &specs[self.params.len()..] {
+                self.params.push(spec.default);
+            }
+        }
+        for (v, spec) in self.params.iter_mut().zip(specs.iter()) {
+            *v = v.clamp(spec.min, spec.max);
         }
     }
 

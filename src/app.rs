@@ -442,6 +442,14 @@ impl MixerApp {
 
     fn draw_top_bar(&mut self, ctx: &egui::Context, tr: &Strings, tokens: ThemeTokens) {
         let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let win_w = ctx.screen_rect().width();
+        let show_path = self.config.show_signal_path_hint && win_w >= 1080.0;
+        let show_native = win_w >= 940.0;
+        let show_clock = win_w >= 840.0;
+        let show_sr = win_w >= 720.0;
+        let show_latencies = win_w >= 600.0;
+        let show_status = win_w >= 500.0;
+
         let live = self.engine.running;
         let (_engine_ms, _output_ms, _bus_fx_ms, hw_total_ms, bus_total_ms, _hw_rows, _bus_rows) =
             self.compute_latency_stats();
@@ -472,9 +480,11 @@ impl MixerApp {
                         self.tab = ActiveTab::Settings;
                         self.header_popup = HeaderPopup::None;
                     }
-                    status_badge_pill(ui, "NATIVE", tokens.accent_purple, false, tokens);
+                    if show_native {
+                        status_badge_pill(ui, "NATIVE", tokens.accent_purple, false, tokens);
+                    }
 
-                    if self.config.show_signal_path_hint {
+                    if show_path {
                         ui.add_space(4.0);
                         let hw_cnt = self.config.hardware_indices().len();
                         let bus_cnt = self.config.virtual_indices().len();
@@ -491,145 +501,163 @@ impl MixerApp {
                         );
                     }
 
-                    ui.add_space(6.0);
-                    let (sep_r, _) =
-                        ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(sep_r, CornerRadius::ZERO, tokens.border_soft);
-                    ui.add_space(6.0);
+                    if show_status {
+                        ui.add_space(6.0);
+                        let (sep_r, _) =
+                            ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(sep_r, CornerRadius::ZERO, tokens.border_soft);
+                        ui.add_space(6.0);
+                    }
+
+                    let mut need_dot = false;
 
                     // ---- MASTER CLOCK ⌄ · 48 KHZ · HW XX.X MS   BUS XX.X MS · ● ONLINE ----
-                    let clock_resp = header_telemetry_button(
-                        ui,
-                        tr.master_clock,
-                        true,
-                        None,
-                        self.header_popup == HeaderPopup::Clock,
-                        tokens.text_mid,
-                        tokens,
-                    );
-                    if clock_resp.clicked() {
-                        if self.header_popup == HeaderPopup::Clock {
-                            self.header_popup = HeaderPopup::None;
-                        } else {
-                            self.header_popup = HeaderPopup::Clock;
-                            self.popup_anchor_x = clock_resp.rect.left();
+                    if show_clock {
+                        let clock_resp = header_telemetry_button(
+                            ui,
+                            tr.master_clock,
+                            true,
+                            None,
+                            self.header_popup == HeaderPopup::Clock,
+                            tokens.text_mid,
+                            tokens,
+                        );
+                        if clock_resp.clicked() {
+                            if self.header_popup == HeaderPopup::Clock {
+                                self.header_popup = HeaderPopup::None;
+                            } else {
+                                self.header_popup = HeaderPopup::Clock;
+                                self.popup_anchor_x = clock_resp.rect.left();
+                            }
                         }
+                        need_dot = true;
                     }
 
-                    header_sep_dot(ui, tokens);
-
-                    let sr_hz = self.engine.active_sample_rate;
-                    let sr_txt = if sr_hz % 1000 == 0 {
-                        format!("{} KHZ", sr_hz / 1000)
-                    } else {
-                        format!("{:.1} KHZ", sr_hz as f32 / 1000.0)
-                    };
-                    let sr_resp = header_telemetry_button(
-                        ui,
-                        &sr_txt,
-                        false,
-                        None,
-                        false,
-                        tokens.text_strong,
-                        tokens,
-                    );
-                    if sr_resp.clicked() {
-                        if self.header_popup == HeaderPopup::Clock {
-                            self.header_popup = HeaderPopup::None;
-                        } else {
-                            self.header_popup = HeaderPopup::Clock;
-                            self.popup_anchor_x = clock_resp.rect.left();
+                    if show_sr {
+                        if need_dot {
+                            header_sep_dot(ui, tokens);
                         }
+                        let sr_hz = self.engine.active_sample_rate;
+                        let sr_txt = if sr_hz % 1000 == 0 {
+                            format!("{} KHZ", sr_hz / 1000)
+                        } else {
+                            format!("{:.1} KHZ", sr_hz as f32 / 1000.0)
+                        };
+                        let sr_resp = header_telemetry_button(
+                            ui,
+                            &sr_txt,
+                            false,
+                            None,
+                            false,
+                            tokens.text_strong,
+                            tokens,
+                        );
+                        if sr_resp.clicked() {
+                            if self.header_popup == HeaderPopup::Clock {
+                                self.header_popup = HeaderPopup::None;
+                            } else {
+                                self.header_popup = HeaderPopup::Clock;
+                                self.popup_anchor_x = sr_resp.rect.left();
+                            }
+                        }
+                        need_dot = true;
                     }
 
-                    header_sep_dot(ui, tokens);
+                    if show_latencies {
+                        if need_dot {
+                            header_sep_dot(ui, tokens);
+                        }
+                        let hw_txt = if live {
+                            format!("{} {hw_total_ms:.1} MS", tr.hw_label)
+                        } else {
+                            format!("{} — MS", tr.hw_label)
+                        };
+                        let hw_resp = header_telemetry_button(
+                            ui,
+                            &hw_txt,
+                            false,
+                            None,
+                            self.header_popup == HeaderPopup::HwLatency,
+                            if live {
+                                tokens.text_strong
+                            } else {
+                                tokens.text_weak
+                            },
+                            tokens,
+                        );
+                        if hw_resp.clicked() {
+                            if self.header_popup == HeaderPopup::HwLatency {
+                                self.header_popup = HeaderPopup::None;
+                            } else {
+                                self.header_popup = HeaderPopup::HwLatency;
+                                self.popup_anchor_x = hw_resp.rect.left();
+                            }
+                        }
 
-                    let hw_txt = if live {
-                        format!("{} {hw_total_ms:.1} MS", tr.hw_label)
-                    } else {
-                        format!("{} — MS", tr.hw_label)
-                    };
-                    let hw_resp = header_telemetry_button(
-                        ui,
-                        &hw_txt,
-                        false,
-                        None,
-                        self.header_popup == HeaderPopup::HwLatency,
-                        if live {
-                            tokens.text_strong
+                        ui.add_space(4.0);
+
+                        let bus_txt = if live {
+                            format!("{} {bus_total_ms:.1} MS", tr.bus_label)
+                        } else {
+                            format!("{} — MS", tr.bus_label)
+                        };
+                        let bus_resp = header_telemetry_button(
+                            ui,
+                            &bus_txt,
+                            false,
+                            None,
+                            self.header_popup == HeaderPopup::BusLatency,
+                            if live {
+                                tokens.text_strong
+                            } else {
+                                tokens.text_weak
+                            },
+                            tokens,
+                        );
+                        if bus_resp.clicked() {
+                            if self.header_popup == HeaderPopup::BusLatency {
+                                self.header_popup = HeaderPopup::None;
+                            } else {
+                                self.header_popup = HeaderPopup::BusLatency;
+                                self.popup_anchor_x = bus_resp.rect.left();
+                            }
+                        }
+                        need_dot = true;
+                    }
+
+                    if show_status {
+                        if need_dot {
+                            header_sep_dot(ui, tokens);
+                        }
+                        let status_col = if live {
+                            tokens.accent_mint
                         } else {
                             tokens.text_weak
-                        },
-                        tokens,
-                    );
-                    if hw_resp.clicked() {
-                        if self.header_popup == HeaderPopup::HwLatency {
-                            self.header_popup = HeaderPopup::None;
-                        } else {
-                            self.header_popup = HeaderPopup::HwLatency;
-                            self.popup_anchor_x = hw_resp.rect.left();
-                        }
-                    }
-
-                    ui.add_space(4.0);
-
-                    let bus_txt = if live {
-                        format!("{} {bus_total_ms:.1} MS", tr.bus_label)
-                    } else {
-                        format!("{} — MS", tr.bus_label)
-                    };
-                    let bus_resp = header_telemetry_button(
-                        ui,
-                        &bus_txt,
-                        false,
-                        None,
-                        self.header_popup == HeaderPopup::BusLatency,
-                        if live {
-                            tokens.text_strong
-                        } else {
-                            tokens.text_weak
-                        },
-                        tokens,
-                    );
-                    if bus_resp.clicked() {
-                        if self.header_popup == HeaderPopup::BusLatency {
-                            self.header_popup = HeaderPopup::None;
-                        } else {
-                            self.header_popup = HeaderPopup::BusLatency;
-                            self.popup_anchor_x = bus_resp.rect.left();
-                        }
-                    }
-
-                    header_sep_dot(ui, tokens);
-
-                    let status_col = if live {
-                        tokens.accent_mint
-                    } else {
-                        tokens.text_weak
-                    };
-                    let status_lbl = if live { tr.online } else { tr.offline };
-                    let status_tip = if live { tr.stop } else { tr.start };
-                    if header_telemetry_button(
-                        ui,
-                        status_lbl,
-                        false,
-                        Some(status_col),
-                        false,
-                        if live {
-                            tokens.text_strong
-                        } else {
-                            tokens.text_weak
-                        },
-                        tokens,
-                    )
-                    .on_hover_text(status_tip)
-                    .clicked()
-                    {
-                        if live {
-                            self.engine.stop();
-                        } else {
-                            self.engine.start(&self.config);
+                        };
+                        let status_lbl = if live { tr.online } else { tr.offline };
+                        let status_tip = if live { tr.stop } else { tr.start };
+                        if header_telemetry_button(
+                            ui,
+                            status_lbl,
+                            false,
+                            Some(status_col),
+                            false,
+                            if live {
+                                tokens.text_strong
+                            } else {
+                                tokens.text_weak
+                            },
+                            tokens,
+                        )
+                        .on_hover_text(status_tip)
+                        .clicked()
+                        {
+                            if live {
+                                self.engine.stop();
+                            } else {
+                                self.engine.start(&self.config);
+                            }
                         }
                     }
 
@@ -1115,7 +1143,7 @@ impl MixerApp {
         let output_devices: &[DeviceEntry] = &self.engine.output_devices;
         let meters: &MeterBank = &self.engine.meters;
 
-        egui::ScrollArea::horizontal()
+        egui::ScrollArea::both()
             .id_salt("console_outer_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -1856,75 +1884,252 @@ impl MixerApp {
         if let Some(target) = self.modal.clone() {
             let mut keep_open = true;
             let mut changed = false;
+            let mut next_target: Option<ModalTarget> = None;
+            let mut audition_update: Option<(u64, u8)> = None;
+            let mut selection_changed = false;
             let sr = self.engine.active_sample_rate as f32;
+            let live_meter = self.dsp_ui.selected.and_then(|id| self.engine.node_meter(id));
+
+            let switch_targets: Vec<(ModalTarget, String, String)> = self
+                .config
+                .inputs
+                .iter()
+                .map(|c| {
+                    (
+                        ModalTarget::InputDsp(c.id.clone()),
+                        truncate_chars(&c.label.to_uppercase(), 10),
+                        format!("IN: {}", c.label),
+                    )
+                })
+                .chain(self.config.outputs.iter().map(|b| {
+                    (
+                        ModalTarget::BusDsp(b.id.clone()),
+                        truncate_chars(&b.label.to_uppercase(), 10),
+                        format!("BUS: {}", b.label),
+                    )
+                }))
+                .collect();
 
             let screen = ctx.screen_rect();
             let max_w = (screen.width() - 24.0).max(320.0);
             let max_h = (screen.height() - 36.0).max(240.0);
-            let default_w = (screen.width() * 0.72).clamp(320.0, 960.0).min(max_w);
-            let default_h = (screen.height() * 0.76).clamp(240.0, 740.0).min(max_h);
+            let default_w = (screen.width() * 0.78).clamp(320.0, 1020.0).min(max_w);
+            let default_h = (screen.height() * 0.80).clamp(240.0, 760.0).min(max_h);
             let win_frame = egui::Frame::window(&ctx.style())
-                // Opaque enough that the console behind never competes with the text.
                 .fill(tokens.bg_card.to_opaque())
                 .stroke(Stroke::new(1.0_f32, tokens.border))
-                .corner_radius(CornerRadius::same(12))
+                .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(14));
-            let window = |title: String, id: &str| {
-                egui::Window::new(title)
-                    .id(egui::Id::new(id))
-                    .collapsible(false)
-                    .resizable(true)
-                    .constrain(true)
-                    .min_width(320.0)
-                    .min_height(240.0)
-                    .max_width(max_w)
-                    .max_height(max_h)
-                    .default_size([default_w, default_h])
-                    .default_pos(screen.center())
-                    .pivot(egui::Align2::CENTER_CENTER)
-                    .frame(win_frame)
-            };
 
-            match target {
-                ModalTarget::InputDsp(in_id) => {
-                    let sources = sidechain_sources(&self.config.inputs, &in_id);
-                    if let Some(ch) = self.config.inputs.iter_mut().find(|c| c.id == in_id) {
-                        let next_id = &mut self.config.next_id;
-                        let dsp_ui = &mut self.dsp_ui;
-                        window(format!("DSP — {}", ch.label), "modal_input_dsp")
-                            .open(&mut keep_open)
-                            .show(ctx, |ui| {
-                                if !dsp_ui.adding {
-                                    changed |= ui.checkbox(&mut ch.use_fx, tr.fx_enabled).changed();
-                                    ui.add_space(6.0);
+            egui::Window::new("DSP")
+                .id(egui::Id::new("modal_dsp_rack"))
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(true)
+                .constrain(true)
+                .min_width(320.0_f32.min(max_w))
+                .min_height(240.0_f32.min(max_h))
+                .max_width(max_w)
+                .max_height(max_h)
+                .default_size([default_w, default_h])
+                .default_pos(screen.center())
+                .pivot(egui::Align2::CENTER_CENTER)
+                .frame(win_frame)
+                .show(ctx, |ui| {
+                    let (ch_label, short_badge, bypassed) = match &target {
+                        ModalTarget::InputDsp(in_id) => {
+                            if let Some(ch) = self.config.inputs.iter().find(|c| c.id == *in_id) {
+                                (
+                                    ch.label.to_uppercase(),
+                                    truncate_chars(&ch.label.to_uppercase(), 10),
+                                    !ch.use_fx,
+                                )
+                            } else {
+                                keep_open = false;
+                                (String::new(), String::new(), false)
+                            }
+                        }
+                        ModalTarget::BusDsp(bus_id) => {
+                            if let Some(bus) = self.config.outputs.iter().find(|b| b.id == *bus_id) {
+                                (
+                                    bus.label.to_uppercase(),
+                                    truncate_chars(&bus.label.to_uppercase(), 10),
+                                    !bus.dsp.is_empty() && bus.dsp.iter().all(|n| !n.enabled),
+                                )
+                            } else {
+                                keep_open = false;
+                                (String::new(), String::new(), false)
+                            }
+                        }
+                    };
+
+                    if !keep_open {
+                        return;
+                    }
+
+                    // Custom studio modal top header bar
+                    let mut toggle_bypass = false;
+                    ui.horizontal(|ui| {
+                        let (bar_r, _) =
+                            ui.allocate_exact_size(Vec2::new(3.0, 16.0), egui::Sense::hover());
+                        ui.painter().rect_filled(bar_r, CornerRadius::same(1), tokens.accent_mint);
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(&ch_label)
+                                .monospace()
+                                .size(13.0)
+                                .strong()
+                                .color(tokens.text_strong),
+                        );
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+
+                            // Close X button
+                            let (xr, x_resp) =
+                                ui.allocate_exact_size(Vec2::new(22.0, 22.0), egui::Sense::click());
+                            ui.painter().text(
+                                xr.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "×",
+                                FontId::monospace(14.0),
+                                if x_resp.hovered() {
+                                    tokens.text_strong
+                                } else {
+                                    tokens.text_weak
+                                },
+                            );
+                            if x_resp.clicked() {
+                                keep_open = false;
+                            }
+
+                            // BYPASS pill button
+                            let byp_btn = pill_action_button(
+                                ui,
+                                "BYPASS",
+                                62.0,
+                                22.0,
+                                bypassed,
+                                Color32::from_rgb(0xE6, 0x9A, 0x3C),
+                                Color32::from_rgb(0x0b, 0x0e, 0x12),
+                                tokens,
+                            )
+                            .on_hover_text(tr.fx_enabled);
+                            if byp_btn.clicked() {
+                                toggle_bypass = true;
+                            }
+
+                            // Channel / Bus switcher dropdown
+                            egui::ComboBox::from_id_salt("dsp_modal_switch")
+                                .width(84.0)
+                                .selected_text(
+                                    RichText::new(&short_badge)
+                                        .monospace()
+                                        .size(10.0)
+                                        .color(tokens.text_mid),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (cand, _, menu_lbl) in &switch_targets {
+                                        let active = match (&target, cand) {
+                                            (ModalTarget::InputDsp(a), ModalTarget::InputDsp(b)) => a == b,
+                                            (ModalTarget::BusDsp(a), ModalTarget::BusDsp(b)) => a == b,
+                                            _ => false,
+                                        };
+                                        if ui
+                                            .selectable_label(
+                                                active,
+                                                RichText::new(menu_lbl).monospace().size(10.5),
+                                            )
+                                            .clicked()
+                                        {
+                                            next_target = Some(cand.clone());
+                                        }
+                                    }
+                                });
+                        });
+                    });
+
+                    ui.add_space(6.0);
+                    let (hsep, _) =
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
+                    ui.painter().line_segment(
+                        [hsep.left_center(), hsep.right_center()],
+                        Stroke::new(1.0_f32, tokens.border_soft),
+                    );
+                    ui.add_space(10.0);
+
+                    match &target {
+                        ModalTarget::InputDsp(in_id) => {
+                            let sources = sidechain_sources(&self.config.inputs, in_id);
+                            if let Some(ch) = self.config.inputs.iter_mut().find(|c| c.id == *in_id) {
+                                if toggle_bypass {
+                                    ch.use_fx = !ch.use_fx;
+                                    changed = true;
                                 }
-                                changed |= dsp_rack(ui, dsp_ui, &mut ch.dsp, next_id, &sources, sr, tr, tokens)
-                                    .changed;
-                            });
-                    } else {
-                        keep_open = false;
+                                let next_id = &mut self.config.next_id;
+                                let dsp_ui = &mut self.dsp_ui;
+                                let res = dsp_rack(
+                                    ui,
+                                    dsp_ui,
+                                    &mut ch.dsp,
+                                    next_id,
+                                    &sources,
+                                    sr,
+                                    live_meter,
+                                    tr,
+                                    tokens,
+                                );
+                                changed |= res.changed;
+                                audition_update = res.audition_update;
+                                selection_changed = res.selection_changed;
+                            }
+                        }
+                        ModalTarget::BusDsp(bus_id) => {
+                            let sources = sidechain_sources(&self.config.inputs, "");
+                            if let Some(bus) = self.config.outputs.iter_mut().find(|b| b.id == *bus_id) {
+                                if toggle_bypass && !bus.dsp.is_empty() {
+                                    let any_on = bus.dsp.iter().any(|n| n.enabled);
+                                    for n in &mut bus.dsp {
+                                        n.enabled = !any_on;
+                                    }
+                                    changed = true;
+                                }
+                                let next_id = &mut self.config.next_id;
+                                let dsp_ui = &mut self.dsp_ui;
+                                let res = dsp_rack(
+                                    ui,
+                                    dsp_ui,
+                                    &mut bus.dsp,
+                                    next_id,
+                                    &sources,
+                                    sr,
+                                    live_meter,
+                                    tr,
+                                    tokens,
+                                );
+                                changed |= res.changed;
+                                audition_update = res.audition_update;
+                                selection_changed = res.selection_changed;
+                            }
+                        }
                     }
-                }
-                ModalTarget::BusDsp(bus_id) => {
-                    let sources = sidechain_sources(&self.config.inputs, "");
-                    if let Some(bus) = self.config.outputs.iter_mut().find(|b| b.id == bus_id) {
-                        let next_id = &mut self.config.next_id;
-                        let dsp_ui = &mut self.dsp_ui;
-                        window(format!("DSP — {}", bus.label), "modal_bus_dsp")
-                            .open(&mut keep_open)
-                            .show(ctx, |ui| {
-                                changed |= dsp_rack(ui, dsp_ui, &mut bus.dsp, next_id, &sources, sr, tr, tokens)
-                                    .changed;
-                            });
-                    } else {
-                        keep_open = false;
-                    }
-                }
-            }
+                });
 
-            if !keep_open {
+            if let Some(new_t) = next_target {
+                self.engine.clear_all_auditions();
+                self.modal = Some(new_t);
+                self.dsp_ui = DspUi::default();
+            } else if !keep_open {
+                self.engine.clear_all_auditions();
                 self.modal = None;
                 self.dsp_ui = DspUi::default();
+            } else {
+                if selection_changed {
+                    self.engine.clear_all_auditions();
+                }
+                if let Some((nid, mode)) = audition_update {
+                    self.engine.set_node_audition(nid, mode);
+                }
             }
             if changed {
                 self.mark_dirty();

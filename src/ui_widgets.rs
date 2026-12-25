@@ -939,10 +939,10 @@ fn stepper_btn(ui: &mut Ui, glyph: &str, enabled: bool, tokens: ThemeTokens) -> 
     response
 }
 
-/// Interactive Parametric EQ graph + compact vertical band cards that NEVER overflow the window.
+/// Interactive Parametric EQ graph + studio vertical band strip cards that wrap dynamically.
 pub fn eq_editor_ui(
     ui: &mut Ui,
-    bands: &mut [EqBand],
+    bands: &mut Vec<EqBand>,
     enabled: &mut bool,
     sample_rate: f32,
     tr: &Strings,
@@ -950,7 +950,8 @@ pub fn eq_editor_ui(
 ) -> bool {
     let mut changed = false;
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
         if ui.checkbox(enabled, tr.eq_active).changed() {
             changed = true;
         }
@@ -968,57 +969,64 @@ pub fn eq_editor_ui(
     ui.add_space(6.0);
 
     // Frequency response canvas strictly bounded to available modal width
-    let plot_w = ui.available_width().clamp(280.0, 760.0);
-    let plot_h = 176.0;
+    let plot_w = ui.available_width().clamp(180.0, 960.0);
+    let plot_h = (ui.available_height() * 0.42).clamp(112.0, 200.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(plot_w, plot_h), Sense::drag());
     let painter = ui.painter_at(rect);
 
-    painter.rect_filled(rect, CornerRadius::same(8), tokens.bg_inset);
+    painter.rect_filled(rect, CornerRadius::same(4), tokens.bg_inset);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0_f32, tokens.border),
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, tokens.border_soft),
         StrokeKind::Inside,
     );
 
     let min_freq = 20.0_f32;
     let max_freq = 20_000.0_f32;
+    let plot_left = rect.left() + 30.0;
+    let plot_right = rect.right() - 10.0;
+    let plot_top = rect.top() + 12.0;
+    let plot_bottom = rect.bottom() - 20.0;
+
     let freq_to_x = |f: f32| -> f32 {
         let t = (f.clamp(min_freq, max_freq) / min_freq).ln() / (max_freq / min_freq).ln();
-        rect.left() + 34.0 + t * (rect.width() - 48.0)
+        plot_left + t * (plot_right - plot_left)
     };
     let x_to_freq = |x: f32| -> f32 {
-        let t = ((x - (rect.left() + 34.0)) / (rect.width() - 48.0).max(1.0)).clamp(0.0, 1.0);
+        let t = ((x - plot_left) / (plot_right - plot_left).max(1.0)).clamp(0.0, 1.0);
         min_freq * (max_freq / min_freq).powf(t)
     };
     let db_to_y = |db: f32| -> f32 {
-        let t = 1.0 - ((db.clamp(-12.0, 12.0) + 12.0) / 24.0);
-        rect.top() + 14.0 + t * (rect.height() - 32.0)
+        let t = 1.0 - ((db.clamp(-14.0, 14.0) + 14.0) / 28.0);
+        plot_top + t * (plot_bottom - plot_top)
     };
     let y_to_db = |y: f32| -> f32 {
-        let t = ((y - (rect.top() + 14.0)) / (rect.height() - 32.0).max(1.0)).clamp(0.0, 1.0);
-        12.0 - t * 24.0
+        let t = ((y - plot_top) / (plot_bottom - plot_top).max(1.0)).clamp(0.0, 1.0);
+        (14.0 - t * 28.0).clamp(-12.0, 12.0)
     };
 
     // Grid lines
-    let grid_col = tokens.border_soft;
+    let grid_col = tokens.border_soft.linear_multiply(0.75);
     for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
         let y = db_to_y(db);
         painter.line_segment(
-            [
-                Pos2::new(rect.left() + 34.0, y),
-                Pos2::new(rect.right() - 14.0, y),
-            ],
+            [Pos2::new(plot_left, y), Pos2::new(plot_right, y)],
             Stroke::new(
-                if db == 0.0 { 1.3_f32 } else { 0.8_f32 },
+                if db == 0.0 { 1.1_f32 } else { 0.7_f32 },
                 if db == 0.0 { tokens.border } else { grid_col },
             ),
         );
+        let lbl = if db == 0.0 {
+            "0".to_string()
+        } else {
+            format!("{db:+.0}")
+        };
         painter.text(
-            Pos2::new(rect.left() + 28.0, y),
+            Pos2::new(rect.left() + 24.0, y),
             Align2::RIGHT_CENTER,
-            format!("{db:+.0}"),
-            FontId::monospace(8.5),
+            lbl,
+            FontId::monospace(8.0),
             tokens.text_weak,
         );
     }
@@ -1036,23 +1044,20 @@ pub fn eq_editor_ui(
     ] {
         let x = freq_to_x(f);
         painter.line_segment(
-            [
-                Pos2::new(x, rect.top() + 14.0),
-                Pos2::new(x, rect.bottom() - 18.0),
-            ],
-            Stroke::new(0.8_f32, grid_col),
+            [Pos2::new(x, plot_top), Pos2::new(x, plot_bottom)],
+            Stroke::new(0.7_f32, grid_col),
         );
         painter.text(
             Pos2::new(x, rect.bottom() - 8.0),
             Align2::CENTER_CENTER,
             lbl,
-            FontId::monospace(8.5),
+            FontId::monospace(8.0),
             tokens.text_weak,
         );
     }
 
-    // Combined frequency response curve + translucent gradient fill relative to 0 dB line
-    let steps = 88;
+    // Combined frequency response curve + glow + subtle fill relative to bottom edge
+    let steps = 112;
     let mut pts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
@@ -1062,7 +1067,7 @@ pub fn eq_editor_ui(
         } else {
             0.0
         };
-        pts.push(Pos2::new(freq_to_x(f), db_to_y(db)));
+        pts.push(Pos2::new(freq_to_x(f), db_to_y(db).clamp(plot_top, plot_bottom)));
     }
     let curve_col = if *enabled {
         tokens.accent_mint
@@ -1072,8 +1077,8 @@ pub fn eq_editor_ui(
 
     if *enabled && pts.len() >= 2 {
         let y0 = db_to_y(0.0);
-        let top_fill = curve_col.linear_multiply(0.24);
-        let bot_fill = curve_col.linear_multiply(0.02);
+        let top_fill = curve_col.linear_multiply(0.18);
+        let bot_fill = curve_col.linear_multiply(0.01);
         let mut mesh = egui::Mesh::default();
         for w in pts.windows(2) {
             let base = mesh.vertices.len() as u32;
@@ -1085,6 +1090,10 @@ pub fn eq_editor_ui(
             mesh.add_triangle(base + 1, base + 3, base + 2);
         }
         painter.add(egui::Shape::mesh(mesh));
+        painter.add(egui::Shape::line(
+            pts.clone(),
+            Stroke::new(5.0_f32, curve_col.linear_multiply(0.16)),
+        ));
     }
 
     painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, curve_col)));
@@ -1096,7 +1105,7 @@ pub fn eq_editor_ui(
     if response.drag_started() {
         if let Some(pos) = response.interact_pointer_pos() {
             let mut best = None;
-            let mut best_d = 22.0_f32;
+            let mut best_d = 24.0_f32;
             for (idx, b) in bands.iter().enumerate() {
                 let bp = Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db));
                 let dist = bp.distance(pos);
@@ -1145,134 +1154,493 @@ pub fn eq_editor_ui(
     }
 
     let band_colors: [Color32; 6] = [
-        Color32::from_rgb(0x22, 0xd3, 0xee),
-        Color32::from_rgb(0x2e, 0xe6, 0xa6),
-        Color32::from_rgb(0xf5, 0x9e, 0x0b),
-        Color32::from_rgb(0xc0, 0x84, 0xfc),
-        Color32::from_rgb(0xf4, 0x72, 0xb6),
-        Color32::from_rgb(0x60, 0xa5, 0xfa),
+        Color32::from_rgb(0xc0, 0x84, 0xfc), // Violet
+        Color32::from_rgb(0xf4, 0x72, 0xb6), // Pink
+        Color32::from_rgb(0x22, 0xd3, 0xee), // Cyan
+        Color32::from_rgb(0x2e, 0xe6, 0xa6), // Mint
+        Color32::from_rgb(0xf5, 0x9e, 0x0b), // Amber
+        Color32::from_rgb(0x60, 0xa5, 0xfa), // Blue
     ];
     for (idx, b) in bands.iter().enumerate() {
         let p = Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db));
-        let col = band_colors[idx % band_colors.len()];
-        painter.circle_filled(p, 7.0, col);
-        painter.circle_stroke(p, 7.0, Stroke::new(1.5_f32, Color32::WHITE));
-        painter.text(
-            p,
-            Align2::CENTER_CENTER,
-            format!("{}", idx + 1),
-            FontId::monospace(8.5),
-            Color32::from_rgb(0x06, 0x09, 0x0c),
-        );
+        let col = if b.enabled && *enabled {
+            band_colors[idx % band_colors.len()]
+        } else {
+            tokens.text_weak
+        };
+        painter.circle_filled(p, 10.0, col.linear_multiply(0.26));
+        painter.circle_filled(p, 5.5, col);
+        painter.circle_stroke(p, 5.5, Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 130)));
     }
 
     ui.add_space(10.0);
 
-    // Compact vertical band cards — ALWAYS top_down inside each card so nothing stretches sideways!
-    let band_count = bands.len().max(1);
-    let cols = if plot_w >= 640.0 {
-        band_count.min(5)
-    } else if plot_w >= 410.0 {
-        3
-    } else {
-        2
-    };
-    let gap = 6.0;
-    let card_outer_w = ((plot_w - gap * (cols as f32 - 1.0)) / cols as f32).clamp(112.0, 180.0);
-    let card_inner_w = card_outer_w - 14.0;
+    // Responsive studio vertical strip cards + trailing "+ ADD BAND" card
+    let show_add = bands.len() < 12;
+    let total_cards = bands.len() + usize::from(show_add);
+    let cards_avail_w = (plot_w - 4.0).max(160.0);
+    let gap = 8.0;
+    let cols = ((cards_avail_w + gap) / (132.0 + gap)).floor().max(1.0) as usize;
+    let cols = cols.min(total_cards.max(1)).min(6);
+    let card_outer_w = ((cards_avail_w - gap * (cols as f32 - 1.0)) / cols as f32).clamp(112.0, 168.0);
+    let card_h = 256.0_f32;
+    let mut remove_idx: Option<usize> = None;
+    let mut add_band_clicked = false;
+    let can_remove = bands.len() > 1;
 
-    egui::Grid::new("eq_band_cards_grid")
-        .spacing(Vec2::new(gap, gap))
+    egui::ScrollArea::vertical()
+        .id_salt("eq_cards_scroll")
+        .auto_shrink([false, true])
         .show(ui, |ui| {
-            for (idx, b) in bands.iter_mut().enumerate() {
-                let bcol = band_colors[idx % band_colors.len()];
-                egui::Frame::new()
-                    .fill(tokens.bg_strip)
-                    .stroke(Stroke::new(1.0_f32, tokens.border_soft))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::symmetric(7, 7))
-                    .show(ui, |ui| {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(card_inner_w, 106.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.y = 4.0;
-
-                                // Top row: colored dot + B1 checkbox
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    let (dot_r, _) = ui.allocate_exact_size(
-                                        Vec2::new(8.0, 8.0),
-                                        Sense::hover(),
-                                    );
-                                    ui.painter().circle_filled(dot_r.center(), 3.5, bcol);
-                                    if ui
-                                        .checkbox(&mut b.enabled, format!("B{}", idx + 1))
-                                        .changed()
-                                    {
-                                        changed = true;
-                                    }
-                                });
-
-                                // Filter type selector
-                                egui::ComboBox::from_id_salt(("band_kind", idx))
-                                    .width(card_inner_w)
-                                    .selected_text(
-                                        egui::RichText::new(b.kind.label()).size(9.5),
-                                    )
-                                    .show_ui(ui, |ui| {
-                                        for k in FilterKind::ALL {
-                                            if ui
-                                                .selectable_value(&mut b.kind, k, k.label())
-                                                .changed()
-                                            {
-                                                changed = true;
-                                            }
-                                        }
-                                    });
-
-                                // Compact stacked sliders with explicit labels
-                                ui.spacing_mut().slider_width = (card_inner_w - 58.0).max(40.0);
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut b.freq_hz, 20.0..=20_000.0)
-                                            .logarithmic(true)
-                                            .suffix(" Hz")
-                                            .max_decimals(0),
-                                    )
-                                    .changed()
-                                {
-                                    changed = true;
-                                }
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut b.gain_db, -12.0..=12.0)
-                                            .suffix(" dB")
-                                            .max_decimals(1),
-                                    )
-                                    .changed()
-                                {
-                                    changed = true;
-                                }
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut b.q, 0.2..=10.0)
-                                            .prefix("Q ")
-                                            .max_decimals(2),
-                                    )
-                                    .changed()
-                                {
-                                    changed = true;
-                                }
-                            },
-                        );
-                    });
-
-                if (idx + 1) % cols == 0 {
-                    ui.end_row();
-                }
+            let mut slot = 0usize;
+            while slot < total_cards {
+                let row_end = (slot + cols).min(total_cards);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for card_idx in slot..row_end {
+                        if card_idx < bands.len() {
+                            let idx = card_idx;
+                            let bcol = band_colors[idx % band_colors.len()];
+                            let b = &mut bands[idx];
+                            let res = eq_band_strip_card(
+                                ui,
+                                idx,
+                                b,
+                                bcol,
+                                card_outer_w,
+                                card_h,
+                                can_remove,
+                                tokens,
+                            );
+                            if res.changed {
+                                changed = true;
+                            }
+                            if res.remove {
+                                remove_idx = Some(idx);
+                            }
+                        } else {
+                            let (add_rect, add_resp) =
+                                ui.allocate_exact_size(Vec2::new(card_outer_w, card_h), Sense::click());
+                            let add_p = ui.painter_at(add_rect);
+                            let stroke_col = if add_resp.hovered() {
+                                tokens.accent_mint
+                            } else {
+                                tokens.border_soft
+                            };
+                            let fill_col = if add_resp.hovered() {
+                                blend(tokens.bg_strip, tokens.accent_mint, 0.06)
+                            } else {
+                                blend(tokens.bg_inset, tokens.bg_strip, 0.35)
+                            };
+                            add_p.rect_filled(add_rect, CornerRadius::same(4), fill_col);
+                            let r = add_rect.shrink(1.0);
+                            let outline = [
+                                r.left_top(),
+                                r.right_top(),
+                                r.right_bottom(),
+                                r.left_bottom(),
+                                r.left_top(),
+                            ];
+                            add_p.extend(egui::Shape::dashed_line(
+                                &outline,
+                                Stroke::new(1.0_f32, stroke_col),
+                                4.0,
+                                3.0,
+                            ));
+                            add_p.text(
+                                add_rect.center(),
+                                Align2::CENTER_CENTER,
+                                "+ ADD BAND",
+                                FontId::monospace(10.0),
+                                if add_resp.hovered() {
+                                    tokens.accent_mint
+                                } else {
+                                    tokens.text_weak
+                                },
+                            );
+                            if add_resp.clicked() {
+                                add_band_clicked = true;
+                            }
+                        }
+                    }
+                });
+                ui.add_space(gap);
+                slot = row_end;
             }
         });
+
+    if let Some(i) = remove_idx {
+        if bands.len() > 1 {
+            bands.remove(i);
+            changed = true;
+        }
+    }
+    if add_band_clicked && bands.len() < 12 {
+        let presets = [250.0, 1000.0, 2800.0, 8000.0, 160.0, 4200.0, 12000.0];
+        let freq_hz = presets
+            .iter()
+            .copied()
+            .find(|&f| bands.iter().all(|b| (b.freq_hz / f).ln().abs() > 0.35))
+            .unwrap_or_else(|| (120.0 * 1.6_f32.powi(bands.len() as i32)).clamp(40.0, 14000.0));
+        bands.push(EqBand {
+            enabled: true,
+            kind: FilterKind::Peak,
+            freq_hz,
+            gain_db: 0.0,
+            q: 0.707,
+        });
+        changed = true;
+    }
+
+    changed
+}
+
+struct EqCardAction {
+    changed: bool,
+    remove: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eq_band_strip_card(
+    ui: &mut Ui,
+    idx: usize,
+    b: &mut EqBand,
+    bcol: Color32,
+    card_w: f32,
+    card_h: f32,
+    can_remove: bool,
+    tokens: ThemeTokens,
+) -> EqCardAction {
+    let mut changed = false;
+    let mut remove = false;
+    let accent = if b.enabled {
+        bcol
+    } else {
+        blend(tokens.bg_strip, tokens.text_weak, 0.4)
+    };
+    let uses_gain = matches!(
+        b.kind,
+        FilterKind::Peak | FilterKind::LowShelf | FilterKind::HighShelf
+    );
+
+    let (card_rect, _) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::hover());
+    let p = ui.painter_at(card_rect);
+    p.rect(
+        card_rect,
+        CornerRadius::same(4),
+        tokens.bg_strip,
+        Stroke::new(1.0_f32, tokens.border_soft),
+        StrokeKind::Inside,
+    );
+    // Thick colored left accent bar matching the studio strip screenshot
+    let left_bar = Rect::from_min_size(card_rect.left_top(), Vec2::new(3.5, card_rect.height()));
+    p.rect_filled(left_bar, CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, accent);
+
+    let inner = card_rect.shrink2(Vec2::new(10.0, 8.0)).translate(Vec2::new(1.5, 0.0));
+    let mut child_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let cu = &mut child_ui;
+    cu.spacing_mut().item_spacing.y = 5.0;
+
+    // Top bar: color dot toggle + 6-dot grip + optional delete X
+    cu.horizontal(|ui| {
+        let (dot_r, dot_resp) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::click());
+        ui.painter().circle_filled(dot_r.center(), 4.5, accent);
+        if dot_resp.clicked() {
+            b.enabled = !b.enabled;
+            changed = true;
+        }
+        dot_resp.on_hover_text(format!("Band {}", idx + 1));
+
+        let (grip_r, _) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::hover());
+        let gp = ui.painter_at(grip_r);
+        let gc = tokens.text_weak.linear_multiply(0.55);
+        for row in 0..3 {
+            for col in 0..2 {
+                gp.circle_filled(
+                    Pos2::new(
+                        grip_r.left() + 3.0 + col as f32 * 4.5,
+                        grip_r.top() + 3.0 + row as f32 * 4.0,
+                    ),
+                    1.0,
+                    gc,
+                );
+            }
+        }
+
+        if can_remove {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (xr, xresp) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), Sense::click());
+                ui.painter().text(
+                    xr.center(),
+                    Align2::CENTER_CENTER,
+                    "×",
+                    FontId::monospace(10.5),
+                    if xresp.hovered() {
+                        tokens.text_strong
+                    } else {
+                        tokens.text_weak
+                    },
+                );
+                if xresp.clicked() {
+                    remove = true;
+                }
+            });
+        }
+    });
+
+    // Column headers: FREQ | GAIN | Q
+    let col_w = ((inner.width() - 8.0) / 3.0).max(24.0);
+    cu.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (lbl, active) in [("FREQ", true), ("GAIN", uses_gain), ("Q", true)] {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(col_w, 12.0), Sense::hover());
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                lbl,
+                FontId::monospace(8.5),
+                if active {
+                    tokens.text_weak
+                } else {
+                    tokens.text_weak.linear_multiply(0.4)
+                },
+            );
+        }
+    });
+
+    // 3 vertical studio sliders with tick marks + white pill thumb
+    let slider_h = (card_h - 108.0).clamp(80.0, 148.0);
+    cu.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        changed |= eq_vert_slider(
+            ui,
+            &mut b.freq_hz,
+            20.0,
+            20_000.0,
+            1000.0,
+            true,
+            true,
+            Vec2::new(col_w, slider_h),
+            tokens,
+        );
+        changed |= eq_vert_slider(
+            ui,
+            &mut b.gain_db,
+            -12.0,
+            12.0,
+            0.0,
+            false,
+            uses_gain,
+            Vec2::new(col_w, slider_h),
+            tokens,
+        );
+        changed |= eq_vert_slider(
+            ui,
+            &mut b.q,
+            0.2,
+            10.0,
+            0.707,
+            true,
+            true,
+            Vec2::new(col_w, slider_h),
+            tokens,
+        );
+    });
+
+    // 3 compact value boxes below sliders
+    let freq_str = if b.freq_hz >= 1000.0 {
+        format!("{:.1}k", b.freq_hz / 1000.0)
+    } else {
+        format!("{:.0}Hz", b.freq_hz)
+    };
+    let gain_str = if !uses_gain {
+        "0.0".to_string()
+    } else if b.gain_db > 0.05 {
+        format!("+{:.1}", b.gain_db)
+    } else {
+        format!("{:.1}", b.gain_db)
+    };
+    let q_str = format!("{:.2}", b.q);
+
+    cu.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (txt, active) in [(freq_str, true), (gain_str, uses_gain), (q_str, true)] {
+            let (vr, _) = ui.allocate_exact_size(Vec2::new(col_w, 20.0), Sense::hover());
+            let vp = ui.painter_at(vr);
+            vp.rect(
+                vr,
+                CornerRadius::same(3),
+                tokens.bg_inset,
+                Stroke::new(1.0_f32, tokens.border_soft),
+                StrokeKind::Inside,
+            );
+            vp.text(
+                vr.center(),
+                Align2::CENTER_CENTER,
+                txt,
+                FontId::monospace(8.5),
+                if active {
+                    tokens.text_strong
+                } else {
+                    tokens.text_weak.linear_multiply(0.45)
+                },
+            );
+        }
+    });
+
+    // Full-width colored bottom filter-type pill dropdown
+    let btn_w = inner.width();
+    let (btn_rect, btn_resp) = cu.allocate_exact_size(Vec2::new(btn_w, 24.0), Sense::click());
+    let btn_bg = if btn_resp.hovered() {
+        blend(accent, Color32::WHITE, 0.14)
+    } else {
+        accent
+    };
+    let bp = cu.painter_at(btn_rect);
+    bp.rect_filled(btn_rect, CornerRadius::same(4), btn_bg);
+    bp.text(
+        btn_rect.center(),
+        Align2::CENTER_CENTER,
+        format!("{} v", b.kind.label().to_uppercase()),
+        FontId::monospace(8.8),
+        Color32::from_rgb(0x0a, 0x0d, 0x11),
+    );
+    let popup_id = cu.make_persistent_id(("eq_kind_menu", idx));
+    if btn_resp.clicked() {
+        cu.memory_mut(|m| m.toggle_popup(popup_id));
+    }
+    egui::popup_below_widget(
+        cu,
+        popup_id,
+        &btn_resp,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            ui.set_min_width(btn_w.max(112.0));
+            for k in FilterKind::ALL {
+                if ui
+                    .selectable_label(
+                        b.kind == k,
+                        egui::RichText::new(k.label().to_uppercase())
+                            .monospace()
+                            .size(9.5),
+                    )
+                    .clicked()
+                {
+                    b.kind = k;
+                    changed = true;
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
+        },
+    );
+
+    EqCardAction { changed, remove }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eq_vert_slider(
+    ui: &mut Ui,
+    value: &mut f32,
+    min: f32,
+    max: f32,
+    default: f32,
+    log: bool,
+    active: bool,
+    size: Vec2,
+    tokens: ThemeTokens,
+) -> bool {
+    let mut changed = false;
+    let sense = if active {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let resp = if active {
+        resp.on_hover_cursor(egui::CursorIcon::ResizeVertical)
+    } else {
+        resp
+    };
+    let p = ui.painter_at(rect);
+
+    let top = rect.top() + 8.0;
+    let bot = rect.bottom() - 8.0;
+    let tx = rect.center().x - 3.0;
+    let track_col = if active {
+        tokens.border
+    } else {
+        tokens.border_soft.linear_multiply(0.55)
+    };
+    p.line_segment([Pos2::new(tx, top), Pos2::new(tx, bot)], Stroke::new(2.0_f32, track_col));
+
+    // Subtle horizontal tick marks along the right side of each vertical slider track
+    for t in [0.16, 0.34, 0.50, 0.66, 0.84] {
+        let ty = top + t * (bot - top);
+        let len = if (t - 0.50_f32).abs() < 0.02 { 5.0 } else { 3.5 };
+        p.line_segment(
+            [Pos2::new(tx + 7.0, ty), Pos2::new(tx + 7.0 + len, ty)],
+            Stroke::new(1.0_f32, tokens.text_weak.linear_multiply(if active { 0.45 } else { 0.2 })),
+        );
+    }
+
+    let norm = if log && *value > 0.0 && min > 0.0 {
+        ((*value / min).ln() / (max / min).ln()).clamp(0.0, 1.0)
+    } else if max > min {
+        ((*value - min) / (max - min)).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let ty = bot - norm * (bot - top);
+    let hot = active && (resp.hovered() || resp.is_pointer_button_down_on());
+    let thumb_col = if !active {
+        tokens.text_weak.linear_multiply(0.5)
+    } else if hot {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(0xf0, 0xf2, 0xf5)
+    };
+    p.rect(
+        Rect::from_center_size(Pos2::new(tx, ty), Vec2::new(9.0, 16.0)),
+        CornerRadius::same(3),
+        thumb_col,
+        if hot {
+            Stroke::new(1.0_f32, tokens.accent_mint)
+        } else {
+            Stroke::NONE
+        },
+        StrokeKind::Inside,
+    );
+
+    if active {
+        if resp.double_clicked() {
+            if (*value - default).abs() > 1e-4 {
+                *value = default;
+                changed = true;
+            }
+        } else if resp.dragged() || resp.clicked() {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                let raw = ((bot - pos.y) / (bot - top).max(1.0)).clamp(0.0, 1.0);
+                let next = if log && min > 0.0 {
+                    min * (max / min).powf(raw)
+                } else {
+                    min + raw * (max - min)
+                };
+                let next = if (max - min) <= 30.0 {
+                    (next * 100.0).round() / 100.0
+                } else {
+                    next.round()
+                };
+                if (next - *value).abs() > 1e-4 {
+                    *value = next.clamp(min, max);
+                    changed = true;
+                }
+            }
+        }
+    }
 
     changed
 }

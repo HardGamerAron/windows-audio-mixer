@@ -5,6 +5,8 @@ use crate::model::{db_to_gain, EqBand, FilterKind};
 use crate::nodes::{DspNode, NodeKind};
 use nnnoiseless::DenoiseState;
 use std::f32::consts::{PI, TAU};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::Arc;
 
 const FRAME: usize = DenoiseState::FRAME_SIZE;
 const FFT: usize = 1024;
@@ -313,10 +315,58 @@ struct Denoise {
     pos: usize,
 }
 
+pub struct NodeMeter {
+    pub l_db: AtomicU32,
+    pub r_db: AtomicU32,
+    pub gr_db: AtomicU32,
+    pub aux_a: AtomicU32,
+    pub aux_b: AtomicU32,
+    pub audition: AtomicU8,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NodeMeterSnap {
+    pub l_db: f32,
+    pub r_db: f32,
+    pub gr_db: f32,
+    pub aux_a: f32,
+    pub aux_b: f32,
+}
+
+impl Default for NodeMeterSnap {
+    fn default() -> Self {
+        Self { l_db: -60.0, r_db: -60.0, gr_db: 0.0, aux_a: 0.0, aux_b: 0.0 }
+    }
+}
+
+impl NodeMeter {
+    pub fn new() -> Self {
+        Self {
+            l_db: AtomicU32::new((-60.0_f32).to_bits()),
+            r_db: AtomicU32::new((-60.0_f32).to_bits()),
+            gr_db: AtomicU32::new(0.0_f32.to_bits()),
+            aux_a: AtomicU32::new(0.0_f32.to_bits()),
+            aux_b: AtomicU32::new(0.0_f32.to_bits()),
+            audition: AtomicU8::new(0),
+        }
+    }
+
+    pub fn snapshot(&self) -> NodeMeterSnap {
+        NodeMeterSnap {
+            l_db: f32::from_bits(self.l_db.load(Ordering::Relaxed)),
+            r_db: f32::from_bits(self.r_db.load(Ordering::Relaxed)),
+            gr_db: f32::from_bits(self.gr_db.load(Ordering::Relaxed)),
+            aux_a: f32::from_bits(self.aux_a.load(Ordering::Relaxed)),
+            aux_b: f32::from_bits(self.aux_b.load(Ordering::Relaxed)),
+        }
+    }
+}
+
 pub struct NodeProc {
     pub kind: NodeKind,
+    pub meter: Arc<NodeMeter>,
     sr: f32,
-    p: [f32; 4],
+    p: [f32; 8],
     env: [Env; 8],
     svf: [Svf; 32],
     bq: Vec<Biquad>,
@@ -336,6 +386,12 @@ pub struct NodeProc {
     count: u32,
     flip: f32,
     prev: f32,
+    mtr_l: f32,
+    mtr_r: f32,
+    mtr_gr: f32,
+    mtr_a: f32,
+    mtr_b: f32,
+    mtr_tick: u32,
 }
 
 impl NodeProc {
@@ -343,8 +399,9 @@ impl NodeProc {
         let kind = node.kind;
         let mut s = Self {
             kind,
+            meter: Arc::new(NodeMeter::new()),
             sr,
-            p: [0.0; 4],
+            p: [0.0; 8],
             env: [Env::default(); 8],
             svf: [Svf::default(); 32],
             bq: Vec::new(),
@@ -364,6 +421,12 @@ impl NodeProc {
             count: 0,
             flip: 1.0,
             prev: 0.0,
+            mtr_l: 0.0,
+            mtr_r: 0.0,
+            mtr_gr: 0.0,
+            mtr_a: 0.0,
+            mtr_b: 0.0,
+            mtr_tick: 0,
         };
         use NodeKind::*;
         match kind {
@@ -422,7 +485,7 @@ impl NodeProc {
 
     /// Applies new parameter values without clearing filter or delay memory.
     pub fn update(&mut self, node: &DspNode) {
-        for i in 0..node.kind.params().len().min(4) {
+        for i in 0..node.kind.params().len().min(8) {
             self.p[i] = node.param(i);
         }
         let (sr, p) = (self.sr, self.p);
@@ -444,9 +507,20 @@ impl NodeProc {
                 }
             }
             Gate => self.env[0].set(2.0, p[1], sr),
-            Limiter => self.env[0].set(0.05, p[1], sr),
+            Compressor => {
+                self.env[0].set(p[2], p[3], sr);
+                self.svf[0].set(p[6], 0.707, sr);
+                self.svf[1].set(p[7], 0.707, sr);
+            }
+            Limiter => self.env[0].set(p[2], p[1], sr),
             SidechainCompressor => self.env[0].set(8.0, p[2], sr),
-            DeEsser => self.svf[0].set(p[1], 0.7, sr),
+            DeEsser => {
+                self.env[0].set(p[6], p[7], sr);
+                let q = (1.5 / p[3].max(0.25)).clamp(0.3, 6.0);
+                self.svf[0].set(p[2], q, sr);
+                self.svf[1].set(p[2], q, sr);
+                self.svf[2].set(p[2], q, sr);
+            }
             SidechainEq => {
                 for (i, hz) in [250.0, 700.0, 1600.0, 3500.0].iter().enumerate() {
                     self.svf[i].set(*hz, 1.0, sr); // key
@@ -547,8 +621,12 @@ impl NodeProc {
         let peak = l.abs().max(r.abs());
         let mix = |dry: f32, wet: f32, pct: f32| dry + (wet - dry) * (pct * 0.01);
         let scaled = |g: f32| (l * g, r * g);
+        let audition = self.meter.audition.load(Ordering::Relaxed);
 
-        match self.kind {
+        self.mtr_tick = self.mtr_tick.wrapping_add(1);
+        let flush_meter = self.mtr_tick & 63 == 0;
+
+        let out = match self.kind {
             Passthrough => (l, r),
             NoiseSuppression => {
                 let Some(d) = self.denoise.as_mut() else { return (l, r) };
@@ -559,18 +637,25 @@ impl NodeProc {
                 d.input[1][i] = r * 32768.0;
                 d.pos += 1;
                 let result = (mix(dry.0, out.0, p[0]), mix(dry.1, out.1, p[0]));
+                let diff = (dry.0 - result.0).abs().max((dry.1 - result.1).abs());
+                self.mtr_b = self.mtr_b * 0.995 + diff * 0.005;
                 if d.pos == FRAME {
                     d.pos = 0;
+                    let mut vad_sum = 0.0_f32;
                     for ch in 0..2 {
-                        d.state[ch].process_frame(&mut d.output[ch], &d.input[ch]);
+                        vad_sum += d.state[ch].process_frame(&mut d.output[ch], &d.input[ch]);
                     }
+                    self.mtr_a = (vad_sum * 0.5).clamp(0.0, 1.0);
                 }
                 result
             }
             Gain => {
-                let g = db_to_gain(p[0]);
-                let (a, b) = if p[2] >= 0.5 { (mono, mono) } else { (l, r) };
-                (a * g * (1.0 - p[1]).min(1.0), b * g * (1.0 + p[1]).min(1.0))
+                let inv = if p[2] >= 0.5 { -1.0 } else { 1.0 };
+                let g = db_to_gain(p[0]) * inv;
+                let (ol, or) = (l * g * (1.0 - p[1]).min(1.0), r * g * (1.0 + p[1]).min(1.0));
+                self.mtr_l = ol.abs().max(self.mtr_l * 0.9985);
+                self.mtr_r = or.abs().max(self.mtr_r * 0.9985);
+                (ol, or)
             }
             SidechainCompressor => {
                 let key = self.env[0].run(sc.0.abs().max(sc.1.abs()));
@@ -582,16 +667,51 @@ impl NodeProc {
                 let open = to_db(self.env[0].run(peak)) >= p[0];
                 let k = if open { 0.01 } else { 0.001 };
                 self.gain += (if open { 1.0 } else { 0.0 } - self.gain) * k;
+                self.mtr_l = peak.max(self.mtr_l * 0.9985);
+                self.mtr_a = if open { 1.0 } else { 0.0 };
                 scaled(self.gain)
             }
             Compressor => {
-                let over = (to_db(self.env[0].run(peak)) - p[0]).max(0.0);
-                scaled(10.0_f32.powf((p[2] - over * (1.0 - 1.0 / p[1].max(1.0))) / 20.0))
+                let mut key = mono;
+                if p[6] > 21.0 {
+                    key = self.svf[0].run(key).2;
+                }
+                if p[7] < 19900.0 {
+                    key = self.svf[1].run(key).0;
+                }
+                let lvl_db = to_db(self.env[0].run(key));
+                let thr = p[0];
+                let ratio = p[1].max(1.0);
+                let knee = p[4].max(0.0);
+                let diff = lvl_db - thr;
+                let over = if knee <= 0.01 {
+                    diff.max(0.0)
+                } else if 2.0 * diff <= -knee {
+                    0.0
+                } else if 2.0 * diff >= knee {
+                    diff
+                } else {
+                    let x = diff + knee * 0.5;
+                    (x * x) / (2.0 * knee)
+                };
+                let gr_db = over * (1.0 - 1.0 / ratio);
+                self.mtr_l = l.abs().max(self.mtr_l * 0.9985);
+                self.mtr_r = r.abs().max(self.mtr_r * 0.9985);
+                self.mtr_gr = gr_db.max(self.mtr_gr * 0.998);
+                if audition == 1 {
+                    (key, key)
+                } else {
+                    scaled(db_to_gain(p[5] - gr_db))
+                }
             }
             Limiter => {
                 let ceil = db_to_gain(p[0]);
                 let e = self.env[0].run(peak).max(peak);
                 let g = if e > ceil { ceil / e } else { 1.0 };
+                let gr_db = (-to_db(g)).max(0.0);
+                self.mtr_l = l.abs().max(self.mtr_l * 0.9985);
+                self.mtr_r = r.abs().max(self.mtr_r * 0.9985);
+                self.mtr_gr = gr_db.max(self.mtr_gr * 0.998);
                 scaled(g)
             }
             DownwardExpander => {
@@ -603,19 +723,38 @@ impl NodeProc {
                 scaled(10.0_f32.powf((over * (p[1] - 1.0)).min(12.0) / 20.0))
             }
             DeEsser => {
-                let (_, _, high) = self.svf[0].run(mono);
-                let over = (to_db(self.env[0].run(high)) - p[0]).max(0.0);
-                let cut = 1.0 - db_to_gain(-over.min(p[2]));
-                (l - high * cut, r - high * cut)
+                let det = self.svf[0].run(mono).1;
+                let sib_l = self.svf[1].run(l).1;
+                let sib_r = self.svf[2].run(r).1;
+                let det_env = self.env[0].run(det);
+                let det_db = to_db(det_env);
+                let over = (det_db - p[0]).max(0.0);
+                let ratio = p[5].max(1.0);
+                let gr_db = (over * (1.0 - 1.0 / ratio)).min(p[1]);
+                let atten = db_to_gain(-gr_db);
+                let wet = if p[4] >= 0.5 {
+                    (l - sib_l * (1.0 - atten), r - sib_r * (1.0 - atten))
+                } else {
+                    (l * atten, r * atten)
+                };
+                self.mtr_a = det_env.max(self.mtr_a * 0.9985);
+                self.mtr_gr = gr_db.max(self.mtr_gr * 0.998);
+                match audition {
+                    1 => (det, det),
+                    2 => (l - wet.0, r - wet.1),
+                    _ => wet,
+                }
             }
             Transient => {
                 let fast = self.env[0].run(peak);
                 let slow = self.env[1].run(peak);
                 let tail = self.env[2].run(peak);
-                let attack = ((fast - slow) / (fast + 1e-5)).clamp(0.0, 1.0);
+                let sens = 0.5 + (p[3] / 24.0) * 2.5;
+                let attack = (((fast - slow) / (fast + 1e-5)) * sens).clamp(0.0, 1.0);
                 let sustain = ((tail - fast) / (tail + 1e-5)).clamp(0.0, 1.0);
                 let db = attack * p[0] * 0.12 + sustain * p[1] * 0.12;
-                scaled(10.0_f32.powf(db / 20.0))
+                let wet_g = 10.0_f32.powf(db / 20.0);
+                (mix(l, l * wet_g, p[2]), mix(r, r * wet_g, p[2]))
             }
             SidechainEq => {
                 let key = (sc.0 + sc.1) * 0.5;
@@ -936,7 +1075,26 @@ impl NodeProc {
                 } * p[1] * 0.004;
                 (l + y, r + y)
             }
+        };
+
+        if flush_meter {
+            let m = &self.meter;
+            m.l_db.store(to_db(self.mtr_l).clamp(-60.0, 0.0).to_bits(), Ordering::Relaxed);
+            m.r_db.store(to_db(self.mtr_r).clamp(-60.0, 0.0).to_bits(), Ordering::Relaxed);
+            m.gr_db.store(self.mtr_gr.clamp(0.0, 48.0).to_bits(), Ordering::Relaxed);
+            let aux_a = match self.kind {
+                NoiseSuppression => (self.mtr_a * 100.0).clamp(0.0, 100.0),
+                DeEsser => to_db(self.mtr_a).clamp(-60.0, 0.0),
+                _ => self.mtr_a,
+            };
+            let aux_b = match self.kind {
+                NoiseSuppression => to_db(self.mtr_b.max(1e-6)).clamp(-60.0, 0.0),
+                _ => self.mtr_b,
+            };
+            m.aux_a.store(aux_a.to_bits(), Ordering::Relaxed);
+            m.aux_b.store(aux_b.to_bits(), Ordering::Relaxed);
         }
+        out
     }
 }
 

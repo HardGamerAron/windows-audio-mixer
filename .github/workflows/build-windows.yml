@@ -1,4 +1,4 @@
-name: Build Windows Executable
+name: Build Windows Executable & Installer
 
 on:
   workflow_dispatch:
@@ -25,16 +25,42 @@ jobs:
       - name: Build native Rust Windows executable
         run: cargo build --release
 
-      - name: Upload Windows Executable (.exe)
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Inno Setup Installer
+        shell: powershell
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" installer.iss
+
+      - name: Create Portable ZIP package
+        shell: powershell
+        run: |
+          $staging = "target\installer\staging"
+          New-Item -ItemType Directory -Path $staging -Force | Out-Null
+          Copy-Item "target\release\windows-audio-mixer.exe" $staging
+          Copy-Item "assets\icon.ico" $staging
+          Copy-Item "LICENSE" "$staging\LICENSE.txt"
+          Copy-Item "README.md" "$staging\README.txt"
+          Compress-Archive -Path "$staging\*" -DestinationPath "target\installer\Windows-Audio-Mixer-v0.1.0-portable.zip" -Force
+          Remove-Item $staging -Recurse -Force
+
+      - name: Upload Installer & Executable Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-Audio-Mixer-Native
+          name: Windows-Audio-Mixer-Packages
           if-no-files-found: error
-          path: target/release/windows-audio-mixer.exe
+          path: |
+            target/release/windows-audio-mixer.exe
+            target/installer/Windows-Audio-Mixer-Setup-*.exe
+            target/installer/Windows-Audio-Mixer-*-portable.zip
 
       - name: Publish GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: target/release/windows-audio-mixer.exe
+          files: |
+            target/installer/Windows-Audio-Mixer-Setup-*.exe
+            target/installer/Windows-Audio-Mixer-*-portable.zip
+            target/release/windows-audio-mixer.exe

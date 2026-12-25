@@ -24,8 +24,23 @@ Low-memory native Windows studio audio mixer built in pure Rust with **`eframe`/
    .\target\release\windows-audio-mixer.exe
    ```
 
-## GitHub Actions Windows Build
-Run the **Build Windows Executable** workflow manually in GitHub Actions (or push a `v*` tag) to build and upload `windows-audio-mixer.exe` automatically.
+## Create Windows Setup Installer
+To create the official Windows Setup Installer (`.exe`) and portable ZIP package:
+1. Ensure [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed:
+   ```powershell
+   winget install --id JRSoftware.InnoSetup -e
+   # or: choco install innosetup -y
+   ```
+2. Run the automated installer builder script:
+   ```powershell
+   .\build-installer.ps1
+   # Or simply double-click build-installer.bat
+   ```
+3. The generated setup wizard will be ready in:
+   `target\installer\Windows-Audio-Mixer-Setup-v0.1.0.exe`
+
+## GitHub Actions Automated Release
+The included `.github/workflows/build-windows.yml` workflow automatically builds `windows-audio-mixer.exe`, compiles the Inno Setup installer, and publishes them to GitHub Releases whenever a version tag (e.g. `v0.1.0`) is pushed.
 
 ## Project Structure
 - `Cargo.toml` — Crate configuration and size/performance release profile

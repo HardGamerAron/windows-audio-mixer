@@ -82,16 +82,16 @@ const HTML = `<!doctype html>
       <span class="dot" aria-hidden="true"></span>
     </div>
     <p>This repository has been converted to the pure native <strong>Rust</strong> edition (<code>eframe</code>/<code>egui</code> + <code>cpal</code>/WASAPI). All previous React, Vite, and Tauri/WebView2 files have been removed.</p>
-    <div class="code">cargo build --release &amp;&amp; .\\target\\release\\windows-audio-mixer.exe</div>
+    <div class="code">.\build-installer.ps1 &amp;&amp; target\installer\Windows-Audio-Mixer-Setup-v0.1.0.exe</div>
     <div class="grid">
-      <div class="item"><strong>Cargo.toml</strong><span>eframe 0.31 · cpal 0.15 · serde</span></div>
+      <div class="item"><strong>installer.iss</strong><span>Inno Setup 6 multilingual setup script</span></div>
+      <div class="item"><strong>build-installer.ps1</strong><span>Automated release &amp; installer builder</span></div>
       <div class="item"><strong>src/app.rs</strong><span>3-column resizable console &amp; dividers</span></div>
       <div class="item"><strong>src/ui_widgets.rs</strong><span>Studio faders, pills &amp; interactive EQ</span></div>
       <div class="item"><strong>src/audio.rs</strong><span>Real-time WASAPI audio engine</span></div>
       <div class="item"><strong>src/dsp.rs</strong><span>RBJ biquad EQ, gate, comp &amp; rings</span></div>
-      <div class="item"><strong>src/model.rs</strong><span>Routing, themes &amp; config persistence</span></div>
     </div>
-    <p class="note">Preview host has no Rust toolchain installed, so this lightweight page keeps the workspace preview running while you build natively on Windows or via the <strong>Build Windows Executable</strong> GitHub Actions workflow.</p>
+    <p class="note">Build the installer locally with <code>.\build-installer.ps1</code> (or <code>build-installer.bat</code>), or push a release tag to automatically compile the installer via GitHub Actions.</p>
   </main>
 </body>
 </html>`;

@@ -552,9 +552,10 @@ pub fn studio_fader(
     }
 
     if response.hovered() {
-        let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll_y.abs() > 0.1 {
-            *gain_db = (*gain_db + scroll_y * 0.06).clamp(-60.0, 12.0);
+        let steps = consume_scroll_steps(ui, fader_id.with("scroll_acc"));
+        if steps != 0 {
+            let next = (*gain_db + (steps as f32) * 0.5).clamp(-60.0, 12.0);
+            *gain_db = (next * 10.0).round() / 10.0;
             changed = true;
         }
     }
@@ -698,6 +699,64 @@ pub fn studio_fader(
 
     response.on_hover_text(format!("{:+.1} dB ({fader_tip})", *gain_db));
     changed
+}
+
+/// Converts vertical mouse-wheel / trackpad scroll into discrete ±1 steps and
+/// clears the vertical scroll delta so parent `ScrollArea` containers stay still.
+fn consume_scroll_steps(ui: &mut Ui, acc_id: egui::Id) -> i32 {
+    let mut discrete_steps = 0i32;
+    let mut point_dy = 0.0_f32;
+    let mut saw_vertical = false;
+
+    ui.input(|i| {
+        for ev in &i.events {
+            if let egui::Event::MouseWheel { unit, delta, .. } = ev {
+                if delta.y.abs() > 0.001 {
+                    saw_vertical = true;
+                    match unit {
+                        egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => {
+                            discrete_steps += if delta.y > 0.0 { 1 } else { -1 };
+                        }
+                        egui::MouseWheelUnit::Point => {
+                            point_dy += delta.y;
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    if !saw_vertical {
+        let raw_y = ui.input(|i| i.raw_scroll_delta.y);
+        if raw_y.abs() > 0.1 {
+            saw_vertical = true;
+            discrete_steps += if raw_y > 0.0 { 1 } else { -1 };
+        }
+    }
+
+    if point_dy.abs() > 0.001 {
+        let mut acc: f32 = ui.data_mut(|d| d.get_temp(acc_id).unwrap_or(0.0));
+        acc += point_dy;
+        const STEP_PTS: f32 = 24.0;
+        while acc >= STEP_PTS {
+            discrete_steps += 1;
+            acc -= STEP_PTS;
+        }
+        while acc <= -STEP_PTS {
+            discrete_steps -= 1;
+            acc += STEP_PTS;
+        }
+        ui.data_mut(|d| d.insert_temp(acc_id, acc));
+    }
+
+    if saw_vertical {
+        ui.input_mut(|i| {
+            i.smooth_scroll_delta.y = 0.0;
+            i.raw_scroll_delta.y = 0.0;
+        });
+    }
+
+    discrete_steps
 }
 
 /// Full-width colored HW/BUS routing toggle pill button.
@@ -1130,8 +1189,8 @@ pub fn eq_editor_ui(
     }
 
     if response.hovered() {
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll.abs() > 0.1 {
+        let steps = consume_scroll_steps(ui, drag_id.with("q_scroll"));
+        if steps != 0 {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                 if let Some((idx, _)) = bands
                     .iter()
@@ -1145,7 +1204,7 @@ pub fn eq_editor_ui(
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                 {
                     if let Some(b) = bands.get_mut(idx) {
-                        b.q = (b.q + scroll * 0.015).clamp(0.15, 12.0);
+                        b.q = (b.q + (steps as f32) * 0.5).clamp(0.15, 12.0);
                         changed = true;
                     }
                 }

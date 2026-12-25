@@ -3,7 +3,7 @@ use crate::dsp::eq_response_db;
 use crate::i18n::Strings;
 use crate::model::{db_to_norm, gain_to_db, norm_to_db, EqBand, FilterKind, Skin};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Stroke,
+    self, Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
@@ -378,7 +378,7 @@ pub fn build_glass_backdrop_image(tokens: ThemeTokens) -> egui::ColorImage {
             pixels[idx + 3] = 255;
         }
     }
-    egui::ColorImage::from_rgba([w, h], &pixels)
+    egui::ColorImage::from_rgba_unmultiplied([w, h], &pixels)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1716,7 +1716,7 @@ pub fn header_telemetry_button(
         painter.circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, dot_col);
         x += 10.0;
     }
-    painter.galley(Pos2::new(x, rect.center().y - galley.size().y * 0.5), galley, Color32::PLACEHOLDER);
+    painter.galley(Pos2::new(x, rect.center().y - galley.size().y * 0.5), galley.clone(), Color32::PLACEHOLDER);
     x += galley.size().x + 4.0;
 
     if has_chevron {
@@ -1770,5 +1770,20 @@ pub fn dsp_stats_button(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Respo
         fg,
     );
 
+    response
+}
+
+pub fn ios_toggle_switch(ui: &mut Ui, on: &mut bool, tokens: ThemeTokens) -> Response {
+    let desired_size = Vec2::new(36.0, 20.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let painter = ui.painter_at(rect);
+    let bg = if *on { tokens.accent_mint } else { tokens.bg_inset };
+    painter.rect_filled(rect, CornerRadius::same(10), bg);
+    let center_x = if *on { rect.right() - 10.0 } else { rect.left() + 10.0 };
+    painter.circle_filled(Pos2::new(center_x, rect.center().y), 7.5, tokens.knob_fill);
     response
 }

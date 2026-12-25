@@ -948,7 +948,7 @@ impl MixerApp {
                         }
                         });
                     });
-                paint_glass_sheen(ui.painter(), frame_resp.response.rect, 10, tokens);
+                paint_glass_sheen(ui.painter(), frame_resp.response.rect, tokens);
             });
 
         if restart_needed {
@@ -1298,7 +1298,7 @@ impl MixerApp {
                                                             // 3. Tall slim centered vertical fader
                                                             if studio_fader(
                                                                 ui,
-                                                                ("in_fader", &ch.id),
+                                                                &format!("in_fader_{}", ch.id),
                                                                 &mut ch.gain_db,
                                                                 peak,
                                                                 inner_w,
@@ -1466,7 +1466,7 @@ impl MixerApp {
                                                 tokens,
                                             );
                                             if muted {
-                                                paint_mute_glow(ui.painter(), frame_resp.response.rect, 11);
+                                                paint_mute_glow(ui.painter(), frame_resp.response.rect, ch.mute, Color32::from_rgb(0xef, 0x44, 0x44));
                                             }
 
                                             let (dx, reset) = strip_resize_edge(
@@ -2246,7 +2246,7 @@ fn draw_output_strip(
                     ui.add_space(4.0);
 
                     if bus.is_virtual {
-                        if dsp_stats_button(ui, inner_w - 4.0, !bus.dsp.is_empty(), color_rgb, tokens)
+                        if dsp_stats_button(ui, bus.dsp.len(), tokens)
                             .clicked()
                         {
                             open_eq = true;
@@ -2279,7 +2279,7 @@ fn draw_output_strip(
 
                     if studio_fader(
                         ui,
-                        ("out_fader", &bus.id),
+                        &format!("out_fader_{}", bus.id),
                         &mut bus.gain_db,
                         peak,
                         inner_w,
@@ -2328,9 +2328,9 @@ fn draw_output_strip(
             );
         });
 
-    paint_glass_sheen(ui.painter(), frame_resp.response.rect, 11, tokens);
+    paint_glass_sheen(ui.painter(), frame_resp.response.rect, tokens);
     if bus.mute {
-        paint_mute_glow(ui.painter(), frame_resp.response.rect, 11);
+        paint_mute_glow(ui.painter(), frame_resp.response.rect, ch.mute, Color32::from_rgb(0xef, 0x44, 0x44));
     }
     open_eq
 }
@@ -2496,7 +2496,7 @@ impl eframe::App for MixerApp {
                         self.backdrop_cache = Some((self.config.skin, tex));
                     }
                     if let Some((_, tex)) = &self.backdrop_cache {
-                        paint_glass_backdrop_texture(ui.painter(), ui.max_rect(), tex);
+                        paint_glass_backdrop_texture(ui.painter(), ui.max_rect(), tokens);
                     }
                 }
 

@@ -386,7 +386,7 @@ fn draw_telemetry_cards(
                     });
                 });
             });
-        paint_glass_sheen(ui.painter(), frame_resp.response.rect, 9, tokens);
+        paint_glass_sheen(ui.painter(), frame_resp.response.rect, tokens);
         if clickable && frame_resp.response.interact(egui::Sense::click()).clicked() {
             clicked = true;
         }
@@ -2661,7 +2661,7 @@ fn draw_license_subtab(
                 });
             });
         });
-    paint_glass_sheen(ui.painter(), frame_resp.response.rect, 11, tokens);
+    paint_glass_sheen(ui.painter(), frame_resp.response.rect, tokens);
 }
 
 fn studio_card(
@@ -2710,7 +2710,7 @@ fn studio_card(
                 add_contents(ui);
             });
         });
-    paint_glass_sheen(ui.painter(), resp.response.rect, 11, tokens);
+    paint_glass_sheen(ui.painter(), resp.response.rect, tokens);
 }
 
 fn switch_row(

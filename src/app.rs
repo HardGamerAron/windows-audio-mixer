@@ -700,43 +700,6 @@ impl MixerApp {
                             .rect_filled(rsep, CornerRadius::ZERO, tokens.border_soft);
                         ui.add_space(6.0);
 
-                        if settings_gear_button(
-                            ui,
-                            self.tab == ActiveTab::Settings,
-                            tr.tab_settings,
-                            tokens,
-                        )
-                        .clicked()
-                        {
-                            self.tab = if self.tab == ActiveTab::Settings {
-                                ActiveTab::Mixer
-                            } else {
-                                ActiveTab::Settings
-                            };
-                            self.header_popup = HeaderPopup::None;
-                        }
-
-                        ui.add_space(2.0);
-                        let is_dark = self.config.skin.is_dark();
-                        let theme_tip = if is_dark {
-                            tr.theme_light
-                        } else {
-                            tr.theme_dark
-                        };
-                        if theme_toggle_icon_button(ui, is_dark, theme_tip, tokens).clicked() {
-                            self.config.skin = if is_dark {
-                                self.config.last_dark_skin = self.config.skin;
-                                Skin::DaylightGlass
-                            } else {
-                                self.config.last_dark_skin
-                            };
-                            self.config.dark_mode = self.config.skin.is_dark();
-                            apply_visuals(ctx, self.config.skin, self.config.glass_opacity);
-                            self.mark_layout_dirty();
-                            // Idle sleep may be active, so ask for the repaint explicitly.
-                            ctx.request_repaint();
-                        }
-
                         // Empty draggable title-bar spacer filling all remaining space
                         let drag_w = ui.available_width();
                         if drag_w > 6.0 {

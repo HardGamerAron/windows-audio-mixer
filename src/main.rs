@@ -21,7 +21,7 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false)
             .with_resizable(true)
             .with_inner_size([1380.0, 820.0])
-            .with_min_inner_size([960.0, 620.0]),
+            .with_min_inner_size([640.0, 460.0]),
         vsync: true,
         multisampling: 0,
         depth_buffer: 0,

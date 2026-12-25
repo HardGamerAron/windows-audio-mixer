@@ -63,7 +63,26 @@ pub struct UpdateCheckResult {
     pub notes: String,
     pub checked_at: String,
     pub update_available: bool,
-    pub status_label: String,
+    pub offline: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpdateBadge {
+    UpToDate,
+    Checking,
+    Available,
+    Offline,
+}
+
+impl UpdateBadge {
+    fn label(self, tr: &Strings) -> &'static str {
+        match self {
+            UpdateBadge::UpToDate => tr.upd_status_uptodate,
+            UpdateBadge::Checking => tr.upd_checking,
+            UpdateBadge::Available => tr.upd_status_avail,
+            UpdateBadge::Offline => tr.upd_status_offline,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -86,7 +105,7 @@ pub struct SettingsUiState {
     vst_pick_rx: Option<mpsc::Receiver<Vec<String>>>,
     update_rx: Option<mpsc::Receiver<UpdateCheckResult>>,
     pub checking_updates: bool,
-    update_status_badge: String,
+    update_badge: UpdateBadge,
 }
 
 impl Default for SettingsUiState {
@@ -101,7 +120,7 @@ impl Default for SettingsUiState {
             vst_pick_rx: None,
             update_rx: None,
             checking_updates: false,
-            update_status_badge: "Up to Date".to_string(),
+            update_badge: UpdateBadge::UpToDate,
         }
     }
 }
@@ -130,10 +149,12 @@ impl SettingsUiState {
                     cfg.latest_found_version = Some(tag);
                 }
                 cfg.last_update_notes = res.notes;
-                self.update_status_badge = if res.update_available {
-                    "Update Available".to_string()
+                self.update_badge = if res.update_available {
+                    UpdateBadge::Available
+                } else if res.offline {
+                    UpdateBadge::Offline
                 } else {
-                    res.status_label
+                    UpdateBadge::UpToDate
                 };
                 self.checking_updates = false;
                 self.update_rx = None;
@@ -147,7 +168,7 @@ impl SettingsUiState {
             return;
         }
         self.checking_updates = true;
-        self.update_status_badge = "Checking...".to_string();
+        self.update_badge = UpdateBadge::Checking;
         let include_pre = cfg.release_channel == ReleaseChannel::PreRelease;
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
@@ -193,11 +214,11 @@ pub fn draw_settings_view(
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let avail_w = (ui.available_width() - 10.0).max(320.0);
+            let avail_w = (ui.available_width() - 10.0).max(260.0);
 
             // ---- Top 6-card telemetry strip ----
             if cfg.show_top_telemetry_cards {
-                draw_telemetry_cards(ui, avail_w, cfg, engine, dsp_ms, total_hw_ms, tokens);
+                draw_telemetry_cards(ui, avail_w, cfg, engine, dsp_ms, total_hw_ms, tr, tokens);
                 ui.add_space(10.0);
             }
 
@@ -205,10 +226,10 @@ pub fn draw_settings_view(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 for (tab, label) in [
-                    (SettingsSubTab::General, "General, UI/UX & Hotkeys"),
-                    (SettingsSubTab::VstImport, "VST 2 / 3 Import"),
-                    (SettingsSubTab::UpdateChecker, "Update Checker"),
-                    (SettingsSubTab::License, "License Agreement"),
+                    (SettingsSubTab::General, tr.subtab_general),
+                    (SettingsSubTab::VstImport, tr.subtab_vst),
+                    (SettingsSubTab::UpdateChecker, tr.subtab_updates),
+                    (SettingsSubTab::License, tr.subtab_license),
                 ] {
                     if purple_tab_pill(ui, label, state.sub_tab == tab, 26.0, tokens).clicked() {
                         state.sub_tab = tab;
@@ -232,13 +253,13 @@ pub fn draw_settings_view(
                     );
                 }
                 SettingsSubTab::VstImport => {
-                    draw_vst_subtab(ui, avail_w, state, cfg, tokens, &mut out);
+                    draw_vst_subtab(ui, avail_w, state, cfg, tr, tokens, &mut out);
                 }
                 SettingsSubTab::UpdateChecker => {
-                    draw_update_subtab(ui, avail_w, state, cfg, tokens, &mut out);
+                    draw_update_subtab(ui, avail_w, state, cfg, tr, tokens, &mut out);
                 }
                 SettingsSubTab::License => {
-                    draw_license_subtab(ui, avail_w, cfg, tokens, &mut out);
+                    draw_license_subtab(ui, avail_w, cfg, tr, tokens, &mut out);
                 }
             }
         });
@@ -246,6 +267,7 @@ pub fn draw_settings_view(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_telemetry_cards(
     ui: &mut egui::Ui,
     avail_w: f32,
@@ -253,6 +275,7 @@ fn draw_telemetry_cards(
     engine: &mut AudioEngine,
     dsp_ms: f32,
     total_hw_ms: f32,
+    tr: &Strings,
     tokens: ThemeTokens,
 ) {
     let gap = 8.0_f32;
@@ -263,7 +286,7 @@ fn draw_telemetry_cards(
     } else {
         2
     };
-    let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(130.0);
+    let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).floor().max(116.0);
 
     let active_fx: usize = cfg
         .inputs
@@ -293,12 +316,12 @@ fn draw_telemetry_cards(
         "-∞ dB".to_string()
     };
 
-    let mut draw_tile = |ui: &mut egui::Ui,
-                         title: &str,
-                         val: &str,
-                         sub: Option<&str>,
-                         dot: Option<Color32>,
-                         clickable: bool|
+    let draw_tile = |ui: &mut egui::Ui,
+                     title: &str,
+                     val: &str,
+                     sub: Option<&str>,
+                     dot: Option<Color32>,
+                     clickable: bool|
      -> bool {
         let mut clicked = false;
         let frame_resp = egui::Frame::new()
@@ -314,7 +337,7 @@ fn draw_telemetry_cards(
             .corner_radius(CornerRadius::same(9))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                let inner_w = (card_w - 24.0).max(96.0);
+                let inner_w = (card_w - 24.0).max(88.0);
                 ui.set_width(inner_w);
                 ui.set_max_width(inner_w);
                 ui.label(
@@ -356,8 +379,13 @@ fn draw_telemetry_cards(
 
     let items = [
         (
-            "AUDIO ENGINE",
-            if engine.running { "Running" } else { "Stopped" }.to_string(),
+            tr.tel_audio_engine,
+            if engine.running {
+                tr.tel_running
+            } else {
+                tr.tel_stopped
+            }
+            .to_string(),
             None,
             Some(if engine.running {
                 tokens.accent_purple
@@ -367,22 +395,22 @@ fn draw_telemetry_cards(
             true,
         ),
         (
-            "SAMPLE RATE / BLOCK",
+            tr.tel_sample_block,
             format!("{sr_khz:.1} kHz · {} smp", engine.active_buffer_size),
             None,
             None,
             false,
         ),
         (
-            "ACTIVE I/O & FX",
+            tr.tel_active_io,
             format!("{} in · {} out · {active_fx}/{total_fx} FX", cfg.inputs.len(), cfg.outputs.len()),
             None,
             None,
             false,
         ),
-        ("FX DSP DELAY", format!("+{dsp_ms:.1} ms"), None, None, false),
+        (tr.tel_dsp_delay, format!("+{dsp_ms:.1} ms"), None, None, false),
         (
-            "EST. TOTAL LATENCY",
+            tr.tel_est_latency,
             if engine.running {
                 format!("{total_hw_ms:.1} ms")
             } else {
@@ -392,7 +420,7 @@ fn draw_telemetry_cards(
             None,
             false,
         ),
-        ("MASTER PEAK", peak_txt, None, None, false),
+        (tr.tel_master_peak, peak_txt, None, None, false),
     ];
 
     for chunk in items.chunks(cols) {
@@ -427,11 +455,14 @@ fn draw_general_subtab(
     out: &mut SettingsOutcome,
 ) {
     let gap = 12.0_f32;
-    let three_col = avail_w >= 960.0;
-    let top_col_w = if three_col {
-        ((avail_w - gap * 2.0) / 3.0).floor().max(260.0)
+    let three_col = avail_w >= 940.0;
+    let two_col = !three_col && avail_w >= 620.0;
+    let col_w = if three_col {
+        ((avail_w - gap * 2.0) / 3.0).floor().max(240.0)
+    } else if two_col {
+        ((avail_w - gap) * 0.5).floor().max(260.0)
     } else {
-        avail_w.min(720.0)
+        avail_w.max(240.0)
     };
 
     // ---- Row 1: Language | Startup & System Tray | UI / UX Presets & Zoom ----
@@ -440,7 +471,7 @@ fn draw_general_subtab(
             ui,
             w,
             tr.language,
-            "Choose the display language for the entire mixer, FX rack, and settings",
+            tr.lang_subtitle,
             Some(cfg.language.label()),
             tokens,
             |ui| {
@@ -465,7 +496,6 @@ fn draw_general_subtab(
                             let rw = ui.available_width();
                             ui.set_width(rw);
                             ui.horizontal(|ui| {
-                                // 2-letter code badge
                                 let code_bg = if active {
                                     tokens.accent_purple
                                 } else {
@@ -481,26 +511,34 @@ fn draw_general_subtab(
                                     if active { Color32::WHITE } else { tokens.text_mid },
                                 );
                                 ui.add_space(4.0);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 1.0;
-                                    ui.label(
-                                        RichText::new(lang.label())
-                                            .size(11.5)
-                                            .strong()
-                                            .color(tokens.text_strong),
-                                    );
-                                    let desc = match lang {
-                                        Language::English => "Default English interface and DSP labels.",
-                                        Language::French => "Interface complète en français et descriptions.",
-                                        Language::Spanish => "Interfaz completa en español y ajustes DSP.",
-                                        Language::Hungarian => "Teljes magyar nyelvű felület és effekt leírások.",
-                                        Language::German => "Vollständige deutsche Oberfläche und Effekte.",
-                                    };
-                                    ui.label(RichText::new(desc).size(9.5).color(tokens.text_weak));
-                                });
+                                let text_w = (rw - if active { 96.0 } else { 40.0 }).max(90.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(text_w, 0.0),
+                                    egui::Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.label(
+                                            RichText::new(lang.label())
+                                                .size(11.5)
+                                                .strong()
+                                                .color(tokens.text_strong),
+                                        );
+                                        ui.label(
+                                            RichText::new(tr.lang_desc(lang))
+                                                .size(9.5)
+                                                .color(tokens.text_weak),
+                                        );
+                                    },
+                                );
                                 if active {
                                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                        status_badge_pill(ui, "Active", tokens.accent_purple, true, tokens);
+                                        status_badge_pill(
+                                            ui,
+                                            tr.active_badge,
+                                            tokens.accent_purple,
+                                            true,
+                                            tokens,
+                                        );
                                     });
                                 }
                             });
@@ -522,15 +560,15 @@ fn draw_general_subtab(
             studio_card(
                 ui,
                 w,
-                "Startup & System Tray",
-                "Launch behavior, startup delay, and corner × action",
+                tr.startup_title,
+                tr.startup_subtitle,
                 None,
                 tokens,
                 |ui| {
                     if switch_row(
                         ui,
-                        "Launch on OS Startup",
-                        "Automatically start when signing into Windows desktop.",
+                        tr.launch_os,
+                        tr.launch_os_desc,
                         &mut cfg.launch_on_startup,
                         tokens,
                     ) {
@@ -541,8 +579,8 @@ fn draw_general_subtab(
 
                     if switch_row(
                         ui,
-                        "Auto-Start Audio Engine on Open",
-                        "Automatically initialize audio capture and DSP routing when opening.",
+                        tr.auto_start_audio,
+                        tr.auto_start_audio_desc,
                         &mut cfg.auto_start_engine,
                         tokens,
                     ) {
@@ -561,14 +599,14 @@ fn draw_general_subtab(
                             ui.set_width(iw);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Startup Delay")
+                                    RichText::new(tr.startup_delay)
                                         .size(11.0)
                                         .strong()
                                         .color(tokens.text_strong),
                                 );
                                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                     let lbl = if cfg.startup_delay_secs == 0 {
-                                        "0 s (Instant)".to_string()
+                                        tr.instant_lbl.to_string()
                                     } else {
                                         format!("{} s", cfg.startup_delay_secs)
                                     };
@@ -587,7 +625,7 @@ fn draw_general_subtab(
                             }
                             ui.add_space(2.0);
                             ui.label(
-                                RichText::new("Wait before auto-starting the audio engine so USB mics and audio interfaces finish initializing.")
+                                RichText::new(tr.startup_delay_desc)
                                     .size(9.5)
                                     .color(tokens.text_weak),
                             );
@@ -596,8 +634,8 @@ fn draw_general_subtab(
 
                     if switch_row(
                         ui,
-                        "Minimize to Tray on Corner ×",
-                        "Keep the mixer running in the compact tray dock when clicking × instead of quitting.",
+                        tr.min_to_tray_x,
+                        tr.min_to_tray_x_desc,
                         &mut cfg.minimize_to_tray_on_close,
                         tokens,
                     ) {
@@ -607,8 +645,8 @@ fn draw_general_subtab(
 
                     if switch_row(
                         ui,
-                        "Start Minimized to Tray",
-                        "Open directly into the compact tray dock on startup.",
+                        tr.start_min_tray,
+                        tr.start_min_tray_desc,
                         &mut cfg.start_minimized_to_tray,
                         tokens,
                     ) {
@@ -616,7 +654,7 @@ fn draw_general_subtab(
                     }
                     ui.add_space(10.0);
 
-                    if ui.button("Minimize to Tray Now").clicked() {
+                    if ui.button(tr.min_tray_now).clicked() {
                         out.minimize_to_tray_now = true;
                     }
                 },
@@ -628,9 +666,9 @@ fn draw_general_subtab(
             studio_card(
                 ui,
                 w,
-                "UI / UX Presets & Zoom",
-                "One-click visual profiles plus overall interface zoom (window scale)",
-                Some(cfg.ui_preset.title()),
+                tr.presets_title,
+                tr.presets_subtitle,
+                Some(tr.preset_title(cfg.ui_preset)),
                 tokens,
                 |ui| {
                     for preset in UiPreset::SELECTABLE {
@@ -657,7 +695,7 @@ fn draw_general_subtab(
                                     let (dr, _) = ui.allocate_exact_size(Vec2::new(10.0, 14.0), egui::Sense::hover());
                                     ui.painter().circle_filled(dr.center(), 3.6, rgb(preset.dot_rgb()));
                                     ui.label(
-                                        RichText::new(preset.title())
+                                        RichText::new(tr.preset_title(preset))
                                             .size(11.0)
                                             .strong()
                                             .color(tokens.text_strong),
@@ -672,7 +710,7 @@ fn draw_general_subtab(
                                     });
                                 });
                                 ui.label(
-                                    RichText::new(preset.desc())
+                                    RichText::new(tr.preset_desc(preset))
                                         .size(9.5)
                                         .color(tokens.text_weak),
                                 );
@@ -698,7 +736,7 @@ fn draw_general_subtab(
                             ui.set_width(zw);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Zoom (Window Size)")
+                                    RichText::new(tr.zoom_title)
                                         .size(11.0)
                                         .strong()
                                         .color(tokens.text_strong),
@@ -731,7 +769,7 @@ fn draw_general_subtab(
                             }
                             ui.add_space(2.0);
                             ui.label(
-                                RichText::new("Scale controls, faders, text, and floating windows from 75% to 135%. Double-click slider to reset.")
+                                RichText::new(tr.zoom_desc)
                                     .size(9.5)
                                     .color(tokens.text_weak),
                             );
@@ -744,57 +782,67 @@ fn draw_general_subtab(
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             ui.vertical(|ui| {
-                ui.set_width(top_col_w);
-                ui.set_max_width(top_col_w);
-                draw_language_card(ui, top_col_w, cfg, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_language_card(ui, col_w, cfg, out);
             });
             ui.vertical(|ui| {
-                ui.set_width(top_col_w);
-                ui.set_max_width(top_col_w);
-                draw_startup_tray_card(ui, top_col_w, cfg, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_startup_tray_card(ui, col_w, cfg, out);
             });
             ui.vertical(|ui| {
-                ui.set_width(top_col_w);
-                ui.set_max_width(top_col_w);
-                draw_presets_zoom_card(ui, top_col_w, cfg, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_presets_zoom_card(ui, col_w, cfg, out);
             });
         });
+    } else if two_col {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_language_card(ui, col_w, cfg, out);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_startup_tray_card(ui, col_w, cfg, out);
+            });
+        });
+        ui.add_space(10.0);
+        draw_presets_zoom_card(ui, avail_w, cfg, out);
     } else {
-        draw_language_card(ui, top_col_w, cfg, out);
+        draw_language_card(ui, col_w, cfg, out);
         ui.add_space(10.0);
-        draw_startup_tray_card(ui, top_col_w, cfg, out);
+        draw_startup_tray_card(ui, col_w, cfg, out);
         ui.add_space(10.0);
-        draw_presets_zoom_card(ui, top_col_w, cfg, out);
+        draw_presets_zoom_card(ui, col_w, cfg, out);
     }
 
     ui.add_space(12.0);
 
     // ---- Row 2: Full-width Hotkeys & Media Keys card ----
-    draw_hotkeys_card(ui, avail_w, state, cfg, tokens, out);
+    draw_hotkeys_card(ui, avail_w, state, cfg, tr, tokens, out);
 
     ui.add_space(12.0);
 
     // ---- Row 3: Bottom Grid (Interface & Metering | Controls & Maintenance | Audio Engine & GPU) ----
-    let bot_w = if three_col {
-        ((avail_w - gap * 2.0) / 3.0).floor().max(260.0)
-    } else {
-        avail_w.min(720.0)
-    };
-
     let draw_interface_metering =
         |ui: &mut egui::Ui, w: f32, cfg: &mut AppConfig, out: &mut SettingsOutcome| {
             studio_card(
                 ui,
                 w,
-                "Interface & Metering",
-                "Fine-tune layout elements and peak indicators",
+                tr.iface_title,
+                tr.iface_subtitle,
                 None,
                 tokens,
                 |ui| {
                     if switch_row(
                         ui,
-                        "Show Top Telemetry Cards",
-                        "Display sample rate, active FX count, DSP delay, latency, and master peak cards.",
+                        tr.show_telemetry,
+                        tr.show_telemetry_desc,
                         &mut cfg.show_top_telemetry_cards,
                         tokens,
                     ) {
@@ -804,8 +852,8 @@ fn draw_general_subtab(
                     ui.add_space(7.0);
                     if switch_row(
                         ui,
-                        "Show Signal Path Hint",
-                        "Show the live routing summary in the top bar.",
+                        tr.show_signal_hint,
+                        tr.show_signal_hint_desc,
                         &mut cfg.show_signal_path_hint,
                         tokens,
                     ) {
@@ -814,8 +862,8 @@ fn draw_general_subtab(
                     ui.add_space(7.0);
                     if switch_row(
                         ui,
-                        "Compact Channel Strips",
-                        "Narrow input and output cards so more sources fit side-by-side without scrolling.",
+                        tr.compact_strips,
+                        tr.compact_strips_desc,
                         &mut cfg.compact_strips,
                         tokens,
                     ) {
@@ -825,8 +873,8 @@ fn draw_general_subtab(
                     ui.add_space(7.0);
                     if switch_row(
                         ui,
-                        "Meter Peak-Hold Marker",
-                        "Draw a decaying high-water mark line on dB meter bars.",
+                        tr.peak_hold,
+                        tr.peak_hold_desc,
                         &mut cfg.peak_hold_marker,
                         tokens,
                     ) {
@@ -835,8 +883,8 @@ fn draw_general_subtab(
                     ui.add_space(7.0);
                     if switch_row(
                         ui,
-                        "Remember Mixer Routing & FX",
-                        "Save inputs, fader levels, DSP chains, and output buses across reloads.",
+                        tr.remember_routing,
+                        tr.remember_routing_desc,
                         &mut cfg.remember_mixer_state,
                         tokens,
                     ) {
@@ -876,17 +924,13 @@ fn draw_general_subtab(
             studio_card(
                 ui,
                 w,
-                "Controls & Maintenance",
-                "Quick interactions and saved state management",
+                tr.controls_title,
+                tr.controls_subtitle,
                 None,
                 tokens,
                 |ui| {
-                    for (k, v) in [
-                        ("Scroll Wheel", "Adjust any slider, fader, or EQ band Q vertically"),
-                        ("Double-Click", "Reset any slider, fader, or EQ gain back to 0 dB / default"),
-                        ("Copy / Paste", "Duplicate or reorder DSP FX chains inside the FX rack"),
-                        ("Window Edges", "Drag any side or corner of the mixer window to resize"),
-                    ] {
+                    for i in 0..4 {
+                        let (k, v) = tr.control_tip(i);
                         egui::Frame::new()
                             .fill(tokens.bg_inset)
                             .stroke(Stroke::new(1.0_f32, tokens.border_soft))
@@ -895,22 +939,30 @@ fn draw_general_subtab(
                             .show(ui, |ui| {
                                 let rw = ui.available_width();
                                 ui.set_width(rw);
-                                ui.horizontal(|ui| {
+                                let key_w = (rw * 0.28).clamp(72.0, 102.0);
+                                let val_w = (rw - key_w - 8.0).max(100.0);
+                                ui.horizontal_top(|ui| {
                                     ui.allocate_ui_with_layout(
-                                        Vec2::new(102.0, 18.0),
+                                        Vec2::new(key_w, 16.0),
                                         egui::Layout::left_to_right(Align::Center),
                                         |ui| {
                                             ui.label(
                                                 RichText::new(k)
                                                     .monospace()
-                                                    .size(9.8)
+                                                    .size(9.6)
                                                     .strong()
                                                     .color(tokens.text_mid),
                                             );
                                         },
                                     );
-                                    ui.label(
-                                        RichText::new(v).size(9.8).color(tokens.text_weak),
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(val_w, 0.0),
+                                        egui::Layout::top_down(Align::Min),
+                                        |ui| {
+                                            ui.label(
+                                                RichText::new(v).size(9.6).color(tokens.text_weak),
+                                            );
+                                        },
                                     );
                                 });
                             });
@@ -929,12 +981,12 @@ fn draw_general_subtab(
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                        if ui.button("Reset Settings & Theme").clicked() {
+                        if ui.button(tr.reset_settings_theme).clicked() {
                             cfg.reset_settings_and_theme();
                             out.apply_visuals = true;
                             out.restart_needed = true;
                         }
-                        if ui.button("Clear Saved Mixer Setup").clicked() {
+                        if ui.button(tr.clear_saved_mixer).clicked() {
                             cfg.clear_saved_mixer_routing();
                             out.restart_needed = true;
                         }
@@ -975,7 +1027,7 @@ fn draw_general_subtab(
             ui,
             w,
             tr.card_audio,
-            "Sample rate, buffer size, skin glass & GPU idle tuning",
+            tr.engine_card_subtitle,
             Some(&badge_txt),
             tokens,
             |ui| {
@@ -987,7 +1039,7 @@ fn draw_general_subtab(
                             r => format!("{:.1} kHz", r as f32 / 1000.0),
                         };
                         egui::ComboBox::from_id_salt("cfg_sample_rate")
-                            .width(136.0)
+                            .width(128.0)
                             .selected_text(cur_sr)
                             .show_ui(ui, |ui| {
                                 for (val, lbl) in [
@@ -1013,15 +1065,15 @@ fn draw_general_subtab(
                             b => format!("{b} smp"),
                         };
                         egui::ComboBox::from_id_salt("cfg_buffer_size")
-                            .width(136.0)
+                            .width(128.0)
                             .selected_text(cur_buf)
                             .show_ui(ui, |ui| {
                                 for (val, lbl) in [
                                     (0u32, tr.sys_default),
-                                    (128, "128 samples"),
-                                    (256, "256 samples"),
-                                    (512, "512 samples"),
-                                    (1024, "1024 samples"),
+                                    (128, "128 smp"),
+                                    (256, "256 smp"),
+                                    (512, "512 smp"),
+                                    (1024, "1024 smp"),
                                 ] {
                                     if ui.selectable_value(&mut cfg.buffer_size, val, lbl).changed() {
                                         out.restart_needed = true;
@@ -1036,7 +1088,7 @@ fn draw_general_subtab(
                     ui.label(RichText::new(tr.meter_decay).color(tokens.text_mid));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         egui::ComboBox::from_id_salt("cfg_meter_decay")
-                            .width(136.0)
+                            .width(128.0)
                             .selected_text(tr.decay_label(cfg.meter_decay))
                             .show_ui(ui, |ui| {
                                 for d in MeterDecay::ALL {
@@ -1056,7 +1108,7 @@ fn draw_general_subtab(
                     ui.label(RichText::new(tr.meter_fps).color(tokens.text_mid));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         egui::ComboBox::from_id_salt("cfg_meter_fps")
-                            .width(136.0)
+                            .width(128.0)
                             .selected_text(format!("{} fps", cfg.meter_fps))
                             .show_ui(ui, |ui| {
                                 for fps in [15u32, 20, 24, 30, 60] {
@@ -1076,7 +1128,7 @@ fn draw_general_subtab(
                     ui.label(RichText::new(tr.skin).color(tokens.text_mid));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         egui::ComboBox::from_id_salt("cfg_skin")
-                            .width(136.0)
+                            .width(128.0)
                             .selected_text(tr.skin_label(cfg.skin))
                             .show_ui(ui, |ui| {
                                 for s in Skin::ALL {
@@ -1160,27 +1212,43 @@ fn draw_general_subtab(
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             ui.vertical(|ui| {
-                ui.set_width(bot_w);
-                ui.set_max_width(bot_w);
-                draw_interface_metering(ui, bot_w, cfg, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_interface_metering(ui, col_w, cfg, out);
             });
             ui.vertical(|ui| {
-                ui.set_width(bot_w);
-                ui.set_max_width(bot_w);
-                draw_controls_maint(ui, bot_w, cfg, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_controls_maint(ui, col_w, cfg, out);
             });
             ui.vertical(|ui| {
-                ui.set_width(bot_w);
-                ui.set_max_width(bot_w);
-                draw_engine_gpu(ui, bot_w, cfg, engine, out);
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_engine_gpu(ui, col_w, cfg, engine, out);
             });
         });
+    } else if two_col {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_interface_metering(ui, col_w, cfg, out);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.set_max_width(col_w);
+                draw_controls_maint(ui, col_w, cfg, out);
+            });
+        });
+        ui.add_space(10.0);
+        draw_engine_gpu(ui, avail_w, cfg, engine, out);
     } else {
-        draw_interface_metering(ui, bot_w, cfg, out);
+        draw_interface_metering(ui, col_w, cfg, out);
         ui.add_space(10.0);
-        draw_controls_maint(ui, bot_w, cfg, out);
+        draw_controls_maint(ui, col_w, cfg, out);
         ui.add_space(10.0);
-        draw_engine_gpu(ui, bot_w, cfg, engine, out);
+        draw_engine_gpu(ui, col_w, cfg, engine, out);
     }
 }
 
@@ -1189,6 +1257,7 @@ fn draw_hotkeys_card(
     avail_w: f32,
     state: &mut SettingsUiState,
     cfg: &mut AppConfig,
+    tr: &Strings,
     tokens: ThemeTokens,
     out: &mut SettingsOutcome,
 ) {
@@ -1237,21 +1306,26 @@ fn draw_hotkeys_card(
     studio_card(
         ui,
         avail_w,
-        "Hotkeys & Media Keys",
-        "Bind keyboard shortcuts or hardware media keys (Play/Pause, Stop, Volume Mute/Up/Down)",
+        tr.hotkeys_title,
+        tr.hotkeys_subtitle,
         None,
         tokens,
         |ui| {
+            let wide_switches = avail_w >= 640.0;
+            let switch_w = if wide_switches {
+                ((avail_w - 48.0) * 0.5).max(240.0)
+            } else {
+                (avail_w - 28.0).max(200.0)
+            };
             ui.horizontal_wrapped(|ui| {
-                let half_w = ((avail_w - 48.0) * 0.5).max(240.0);
                 ui.allocate_ui_with_layout(
-                    Vec2::new(half_w, 36.0),
-                    egui::Layout::left_to_right(Align::Center),
+                    Vec2::new(switch_w, 0.0),
+                    egui::Layout::top_down(Align::Min),
                     |ui| {
                         if switch_row(
                             ui,
-                            "Enable Hotkeys",
-                            "Listen for keyboard shortcuts and media keys across tabs and tray mode.",
+                            tr.enable_hotkeys,
+                            tr.enable_hotkeys_desc,
                             &mut cfg.enable_hotkeys,
                             tokens,
                         ) {
@@ -1260,13 +1334,13 @@ fn draw_hotkeys_card(
                     },
                 );
                 ui.allocate_ui_with_layout(
-                    Vec2::new(half_w, 36.0),
-                    egui::Layout::left_to_right(Align::Center),
+                    Vec2::new(switch_w, 0.0),
+                    egui::Layout::top_down(Align::Min),
                     |ui| {
                         if switch_row(
                             ui,
-                            "Hardware Media Session API",
-                            "Sync Play/Pause/Stop transport keys when audio engine is running.",
+                            tr.hw_media_api,
+                            tr.hw_media_api_desc,
                             &mut cfg.hardware_media_session,
                             tokens,
                         ) {
@@ -1277,6 +1351,7 @@ fn draw_hotkeys_card(
             });
 
             ui.add_space(8.0);
+            let wide_row = avail_w >= 680.0;
             for b in &mut cfg.hotkeys {
                 let is_rec = state.recording_hotkey == Some(b.action);
                 egui::Frame::new()
@@ -1294,111 +1369,143 @@ fn draw_hotkeys_card(
                     .show(ui, |ui| {
                         let rw = ui.available_width();
                         ui.set_width(rw);
-                        ui.horizontal(|ui| {
+                        let mut draw_controls = |ui: &mut egui::Ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if ui.small_button("×").clicked() {
+                                b.shortcut.clear();
+                                b.media_key = None;
+                                out.layout_dirty = true;
+                            }
+
+                            let media_cur = b
+                                .media_key
+                                .as_deref()
+                                .unwrap_or(tr.media_key_prompt)
+                                .to_string();
+                            egui::ComboBox::from_id_salt(("hk_media", b.action as u8))
+                                .width(106.0)
+                                .selected_text(media_cur)
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_label(b.media_key.is_none(), tr.none_lbl)
+                                        .clicked()
+                                    {
+                                        b.media_key = None;
+                                        out.layout_dirty = true;
+                                    }
+                                    for mk in [
+                                        "Volume Mute",
+                                        "Volume Up",
+                                        "Volume Down",
+                                        "Play / Pause",
+                                        "Stop",
+                                    ] {
+                                        let selected = b.media_key.as_deref() == Some(mk);
+                                        if ui.selectable_label(selected, mk).clicked() {
+                                            b.media_key = Some(mk.to_string());
+                                            b.shortcut.clear();
+                                            out.layout_dirty = true;
+                                        }
+                                    }
+                                });
+
+                            let rec_lbl = if is_rec {
+                                tr.cancel_lbl
+                            } else {
+                                tr.record_lbl
+                            };
+                            if ui.button(rec_lbl).clicked() {
+                                state.recording_hotkey =
+                                    if is_rec { None } else { Some(b.action) };
+                            }
+
+                            let badge_txt = if is_rec {
+                                tr.press_keys.to_string()
+                            } else if let Some(mk) = &b.media_key {
+                                format!("MEDIA  {mk}")
+                            } else if !b.shortcut.is_empty() {
+                                b.shortcut.clone()
+                            } else {
+                                tr.unbound_lbl.to_string()
+                            };
+                            status_badge_pill(
+                                ui,
+                                &badge_txt,
+                                if is_rec || b.media_key.is_some() {
+                                    tokens.accent_purple
+                                } else {
+                                    tokens.text_mid
+                                },
+                                is_rec,
+                                tokens,
+                            );
+                        };
+
+                        if wide_row {
+                            ui.horizontal(|ui| {
+                                let label_w = (rw - 300.0).max(160.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(label_w, 0.0),
+                                    egui::Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.label(
+                                            RichText::new(tr.hotkey_title(b.action))
+                                                .size(11.0)
+                                                .strong()
+                                                .color(tokens.text_strong),
+                                        );
+                                        ui.label(
+                                            RichText::new(tr.hotkey_subtitle(b.action))
+                                                .size(9.5)
+                                                .color(tokens.text_weak),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(Align::Center),
+                                    |ui| {
+                                        draw_controls(ui);
+                                    },
+                                );
+                            });
+                        } else {
                             ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.spacing_mut().item_spacing.y = 2.0;
                                 ui.label(
-                                    RichText::new(b.action.title())
+                                    RichText::new(tr.hotkey_title(b.action))
                                         .size(11.0)
                                         .strong()
                                         .color(tokens.text_strong),
                                 );
                                 ui.label(
-                                    RichText::new(b.action.subtitle())
+                                    RichText::new(tr.hotkey_subtitle(b.action))
                                         .size(9.5)
                                         .color(tokens.text_weak),
                                 );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    draw_controls(ui);
+                                });
                             });
-                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                if ui.small_button("×").clicked() {
-                                    b.shortcut.clear();
-                                    b.media_key = None;
-                                    out.layout_dirty = true;
-                                }
-
-                                let media_cur = b
-                                    .media_key
-                                    .as_deref()
-                                    .unwrap_or("Media Key...")
-                                    .to_string();
-                                egui::ComboBox::from_id_salt(("hk_media", b.action as u8))
-                                    .width(106.0)
-                                    .selected_text(media_cur)
-                                    .show_ui(ui, |ui| {
-                                        if ui
-                                            .selectable_label(b.media_key.is_none(), "None")
-                                            .clicked()
-                                        {
-                                            b.media_key = None;
-                                            out.layout_dirty = true;
-                                        }
-                                        for mk in [
-                                            "Volume Mute",
-                                            "Volume Up",
-                                            "Volume Down",
-                                            "Play / Pause",
-                                            "Stop",
-                                        ] {
-                                            let selected =
-                                                b.media_key.as_deref() == Some(mk);
-                                            if ui.selectable_label(selected, mk).clicked() {
-                                                b.media_key = Some(mk.to_string());
-                                                b.shortcut.clear();
-                                                out.layout_dirty = true;
-                                            }
-                                        }
-                                    });
-
-                                let rec_lbl = if is_rec { "Cancel" } else { "Record" };
-                                if ui.button(rec_lbl).clicked() {
-                                    state.recording_hotkey = if is_rec {
-                                        None
-                                    } else {
-                                        Some(b.action)
-                                    };
-                                }
-
-                                let badge_txt = if is_rec {
-                                    "Press keys... (Esc)".to_string()
-                                } else if let Some(mk) = &b.media_key {
-                                    format!("MEDIA  {mk}")
-                                } else if !b.shortcut.is_empty() {
-                                    b.shortcut.clone()
-                                } else {
-                                    "Unbound".to_string()
-                                };
-                                status_badge_pill(
-                                    ui,
-                                    &badge_txt,
-                                    if is_rec || b.media_key.is_some() {
-                                        tokens.accent_purple
-                                    } else {
-                                        tokens.text_mid
-                                    },
-                                    is_rec,
-                                    tokens,
-                                );
-                            });
-                        });
+                        }
                     });
                 ui.add_space(5.0);
             }
 
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.label(
-                    RichText::new("Tip: Click Record and press any key combo (Esc cancels), or pick a media key directly.")
+                    RichText::new(tr.hotkeys_tip)
                         .size(9.5)
                         .color(tokens.text_weak),
                 );
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Reset Default Hotkeys").clicked() {
-                        cfg.hotkeys = default_hotkeys();
-                        state.recording_hotkey = None;
-                        out.layout_dirty = true;
-                    }
-                });
+                if ui.button(tr.reset_hotkeys).clicked() {
+                    cfg.hotkeys = default_hotkeys();
+                    state.recording_hotkey = None;
+                    out.layout_dirty = true;
+                }
             });
         },
     );
@@ -1409,6 +1516,7 @@ fn draw_vst_subtab(
     avail_w: f32,
     state: &mut SettingsUiState,
     cfg: &mut AppConfig,
+    tr: &Strings,
     tokens: ThemeTokens,
     out: &mut SettingsOutcome,
 ) {
@@ -1419,22 +1527,22 @@ fn draw_vst_subtab(
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(12, 9))
         .show(ui, |ui| {
-            let bw = (avail_w - 24.0).max(260.0);
+            let bw = (avail_w - 24.0).max(200.0);
             ui.set_width(bw);
             ui.set_max_width(bw);
             ui.label(
-                RichText::new("Import VST2 (.dll) and VST3 (.vst3) plugins into your library, or scan local Windows plugin directories automatically.")
+                RichText::new(tr.vst_banner)
                     .size(10.5)
                     .color(tokens.text_mid),
             );
         });
     ui.add_space(10.0);
 
-    let two_col = avail_w >= 860.0;
+    let two_col = avail_w >= 820.0;
     let col_w = if two_col {
         ((avail_w - 12.0) * 0.5).floor().max(320.0)
     } else {
-        avail_w.min(720.0)
+        avail_w.max(240.0)
     };
 
     let draw_import_left =
@@ -1442,8 +1550,8 @@ fn draw_vst_subtab(
             studio_card(
                 ui,
                 w,
-                "Import VST2 / VST3 Plugins",
-                "Pick plugin files, scan your configured VST directories, or drag-and-drop below",
+                tr.vst_import_title,
+                tr.vst_import_subtitle,
                 None,
                 tokens,
                 |ui| {
@@ -1458,25 +1566,24 @@ fn draw_vst_subtab(
                             ui.set_width(dw);
                             ui.vertical_centered(|ui| {
                                 ui.label(
-                                    RichText::new("Drop .vst3 or .dll files here")
+                                    RichText::new(tr.vst_drop_title)
                                         .size(11.5)
                                         .strong()
                                         .color(tokens.text_strong),
                                 );
                                 ui.add_space(2.0);
                                 ui.label(
-                                    RichText::new("Supports VST3 bundles/files and VST2 DLLs")
+                                    RichText::new(tr.vst_drop_sub)
                                         .size(9.5)
                                         .color(tokens.text_weak),
                                 );
                                 ui.add_space(10.0);
-                                ui.horizontal(|ui| {
-                                    let avail = ui.available_width();
-                                    ui.add_space(((avail - 246.0) * 0.5).max(0.0));
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                                     if pill_action_button(
                                         ui,
-                                        "Import Plugin File(s)",
-                                        124.0,
+                                        tr.vst_pick_btn,
+                                        138.0,
                                         25.0,
                                         true,
                                         tokens.accent_purple,
@@ -1493,7 +1600,7 @@ fn draw_vst_subtab(
                                             let _ = tx.send(picked);
                                         });
                                     }
-                                    if ui.button("Scan Local Folder...").clicked() {
+                                    if ui.button(tr.vst_scan_btn).clicked() {
                                         let added = scan_configured_vst_paths(cfg);
                                         state.vst_scan_status = Some(if added > 0 {
                                             format!("Found and added {added} plugin(s).")
@@ -1518,13 +1625,13 @@ fn draw_vst_subtab(
 
                     ui.add_space(12.0);
                     ui.label(
-                        RichText::new("Configured VST2 / VST3 Search Paths")
+                        RichText::new(tr.vst_paths_title)
                             .size(11.0)
                             .strong()
                             .color(tokens.text_strong),
                     );
                     ui.label(
-                        RichText::new("Standard Windows plugin directories stored with your profile")
+                        RichText::new(tr.vst_paths_sub)
                             .size(9.5)
                             .color(tokens.text_weak),
                     );
@@ -1563,13 +1670,13 @@ fn draw_vst_subtab(
 
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        let edit_w = (ui.available_width() - 78.0).max(120.0);
+                        let edit_w = (ui.available_width() - 88.0).max(100.0);
                         ui.add_sized(
                             [edit_w, 24.0],
                             egui::TextEdit::singleline(&mut state.new_vst_path)
                                 .hint_text(r"C:\Program Files\Common Files\VST3"),
                         );
-                        if ui.button("Add Path").clicked() {
+                        if ui.button(tr.vst_add_path).clicked() {
                             let clean = state.new_vst_path.trim().to_string();
                             if !clean.is_empty() && !cfg.vst_search_paths.iter().any(|x| x == &clean) {
                                 cfg.vst_search_paths.push(clean);
@@ -1593,21 +1700,21 @@ fn draw_vst_subtab(
                 .iter()
                 .filter(|p| p.format == VstFormat::Vst2)
                 .count();
-            let header_title = format!("Plugin Library ({})", cfg.vst_plugins.len());
+            let header_title = format!("{} ({})", tr.vst_lib_title, cfg.vst_plugins.len());
             let badge_txt = format!("VST3: {vst3_cnt}  ·  VST2: {vst2_cnt}");
 
             studio_card(
                 ui,
                 w,
                 &header_title,
-                "Enable, filter, or manage imported VST2 and VST3 plugins",
+                tr.vst_lib_sub,
                 Some(&badge_txt),
                 tokens,
                 |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for (f, lbl) in [
-                            (VstFilter::All, "ALL"),
+                            (VstFilter::All, tr.vst_all),
                             (VstFilter::Vst3, "VST3"),
                             (VstFilter::Vst2, "VST2"),
                         ] {
@@ -1617,11 +1724,11 @@ fn draw_vst_subtab(
                                 state.vst_filter = f;
                             }
                         }
-                        let search_w = ui.available_width().max(100.0);
+                        let search_w = ui.available_width().max(110.0);
                         ui.add_sized(
                             [search_w, 23.0],
                             egui::TextEdit::singleline(&mut state.vst_query)
-                                .hint_text("Filter imported plugins..."),
+                                .hint_text(tr.vst_filter_hint),
                         );
                     });
 
@@ -1656,7 +1763,7 @@ fn draw_vst_subtab(
                                 ui.set_width(ew);
                                 ui.vertical_centered(|ui| {
                                     ui.label(
-                                        RichText::new("No plugins imported yet. Use \"Import Plugin File(s)\" or \"Scan Local Folder...\" on the left.")
+                                        RichText::new(tr.vst_empty)
                                             .size(10.0)
                                             .color(tokens.text_weak),
                                     );
@@ -1756,14 +1863,15 @@ fn draw_update_subtab(
     avail_w: f32,
     state: &mut SettingsUiState,
     cfg: &mut AppConfig,
+    tr: &Strings,
     tokens: ThemeTokens,
     out: &mut SettingsOutcome,
 ) {
-    let two_col = avail_w >= 860.0;
+    let two_col = avail_w >= 820.0;
     let col_w = if two_col {
         ((avail_w - 12.0) * 0.5).floor().max(320.0)
     } else {
-        avail_w.min(720.0)
+        avail_w.max(240.0)
     };
 
     let draw_schedule_left =
@@ -1771,14 +1879,14 @@ fn draw_update_subtab(
             studio_card(
                 ui,
                 w,
-                "Automatic Update Schedule",
-                "Choose how often Windows Audio Mixer checks for new releases",
+                tr.upd_sched_title,
+                tr.upd_sched_sub,
                 None,
                 tokens,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                        let tile_w = ((w - 28.0 - 12.0) / 3.0).clamp(118.0, 180.0);
+                        let tile_w = ((w - 28.0 - 12.0) / 3.0).clamp(112.0, 180.0);
                         for sched in UpdateSchedule::ALL {
                             let active = cfg.update_schedule == sched;
                             let bg = if active {
@@ -1818,7 +1926,7 @@ fn draw_update_subtab(
                                             );
                                         }
                                         ui.label(
-                                            RichText::new(sched.label())
+                                            RichText::new(tr.sched_label(sched))
                                                 .size(10.5)
                                                 .strong()
                                                 .color(tokens.text_strong),
@@ -1826,7 +1934,7 @@ fn draw_update_subtab(
                                     });
                                     ui.add_space(2.0);
                                     ui.label(
-                                        RichText::new(sched.desc())
+                                        RichText::new(tr.sched_desc(sched))
                                             .size(9.0)
                                             .color(tokens.text_weak),
                                     );
@@ -1841,38 +1949,27 @@ fn draw_update_subtab(
                     });
 
                     ui.add_space(12.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
-                                RichText::new("Release Channel")
+                                RichText::new(tr.upd_channel_title)
                                     .size(11.0)
                                     .strong()
                                     .color(tokens.text_strong),
                             );
                             ui.label(
-                                RichText::new("Choose stable releases or include pre-release test builds.")
+                                RichText::new(tr.upd_channel_sub)
                                     .size(9.5)
                                     .color(tokens.text_weak),
                             );
                         });
-                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             if purple_tab_pill(
                                 ui,
-                                "PRE-RELEASE",
-                                cfg.release_channel == ReleaseChannel::PreRelease,
-                                23.0,
-                                tokens,
-                            )
-                            .clicked()
-                            {
-                                cfg.release_channel = ReleaseChannel::PreRelease;
-                                out.layout_dirty = true;
-                            }
-                            if purple_tab_pill(
-                                ui,
-                                "STABLE",
+                                tr.upd_stable,
                                 cfg.release_channel == ReleaseChannel::Stable,
                                 23.0,
                                 tokens,
@@ -1880,6 +1977,18 @@ fn draw_update_subtab(
                             .clicked()
                             {
                                 cfg.release_channel = ReleaseChannel::Stable;
+                                out.layout_dirty = true;
+                            }
+                            if purple_tab_pill(
+                                ui,
+                                tr.upd_prerelease,
+                                cfg.release_channel == ReleaseChannel::PreRelease,
+                                23.0,
+                                tokens,
+                            )
+                            .clicked()
+                            {
+                                cfg.release_channel = ReleaseChannel::PreRelease;
                                 out.layout_dirty = true;
                             }
                         });
@@ -1893,27 +2002,32 @@ fn draw_update_subtab(
                               state: &mut SettingsUiState,
                               cfg: &mut AppConfig,
                               out: &mut SettingsOutcome| {
-        let status_badge = state.update_status_badge.clone();
+        let status_badge = state.update_badge.label(tr);
         studio_card(
             ui,
             w,
-            "Update Checker",
+            tr.upd_checker_title,
             &format!("Repository: {REPO_SLUG}"),
-            Some(status_badge.as_str()),
+            Some(status_badge),
             tokens,
             |ui| {
-                let tile_w = ((w - 28.0 - 8.0) * 0.5).max(120.0);
+                let two_tiles = w >= 330.0;
+                let tile_w = if two_tiles {
+                    ((w - 28.0 - 8.0) * 0.5).max(110.0)
+                } else {
+                    (w - 28.0).max(160.0)
+                };
                 let latest = cfg
                     .latest_found_version
                     .as_deref()
                     .unwrap_or(APP_VERSION);
-                let last_chk = cfg.last_update_check.as_deref().unwrap_or("Never");
+                let last_chk = cfg.last_update_check.as_deref().unwrap_or(tr.upd_never);
                 let next_sched = match cfg.update_schedule {
-                    UpdateSchedule::Startup => "Next Launch",
-                    UpdateSchedule::Daily => "In 24 hours",
-                    UpdateSchedule::Weekly => "In 7 days",
-                    UpdateSchedule::Monthly => "In 30 days",
-                    UpdateSchedule::Never => "Manual only",
+                    UpdateSchedule::Startup => tr.upd_next_launch,
+                    UpdateSchedule::Daily => tr.upd_24h,
+                    UpdateSchedule::Weekly => tr.upd_7d,
+                    UpdateSchedule::Monthly => tr.upd_30d,
+                    UpdateSchedule::Never => tr.upd_manual_only,
                 };
 
                 let metric_tile = |ui: &mut egui::Ui, lbl: &str, val: &str| {
@@ -1923,7 +2037,7 @@ fn draw_update_subtab(
                         .corner_radius(CornerRadius::same(7))
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
-                            ui.set_width(tile_w - 20.0);
+                            ui.set_width((tile_w - 20.0).max(80.0));
                             ui.label(
                                 RichText::new(lbl)
                                     .size(9.0)
@@ -1941,30 +2055,40 @@ fn draw_update_subtab(
                         });
                 };
 
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    metric_tile(ui, "INSTALLED VERSION", APP_VERSION);
-                    metric_tile(ui, "LATEST FOUND", latest);
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    metric_tile(ui, "LAST CHECKED", last_chk);
-                    metric_tile(ui, "NEXT SCHEDULED", next_sched);
-                });
+                if two_tiles {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        metric_tile(ui, tr.upd_installed, APP_VERSION);
+                        metric_tile(ui, tr.upd_latest, latest);
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        metric_tile(ui, tr.upd_last_checked, last_chk);
+                        metric_tile(ui, tr.upd_next_sched, next_sched);
+                    });
+                } else {
+                    metric_tile(ui, tr.upd_installed, APP_VERSION);
+                    ui.add_space(6.0);
+                    metric_tile(ui, tr.upd_latest, latest);
+                    ui.add_space(6.0);
+                    metric_tile(ui, tr.upd_last_checked, last_chk);
+                    ui.add_space(6.0);
+                    metric_tile(ui, tr.upd_next_sched, next_sched);
+                }
 
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     let btn_lbl = if state.checking_updates {
-                        "Checking..."
+                        tr.upd_checking
                     } else {
-                        "Check for Updates Now"
+                        tr.upd_check_now
                     };
                     if pill_action_button(
                         ui,
                         btn_lbl,
-                        148.0,
+                        160.0,
                         25.0,
                         true,
                         tokens.accent_purple,
@@ -1975,16 +2099,16 @@ fn draw_update_subtab(
                     {
                         state.trigger_update_check(cfg);
                     }
-                    if ui.button("Clear Check History").clicked() {
+                    if ui.button(tr.upd_clear_hist).clicked() {
                         cfg.last_update_check = None;
                         cfg.latest_found_version = None;
                         cfg.last_update_notes =
                             "Check history cleared. Click \"Check for Updates Now\" to check again."
                                 .to_string();
-                        state.update_status_badge = "Up to Date".to_string();
+                        state.update_badge = UpdateBadge::UpToDate;
                         out.layout_dirty = true;
                     }
-                    if ui.button("View Releases").clicked() {
+                    if ui.button(tr.upd_view_rel).clicked() {
                         open_external_url(REPO_RELEASES_URL);
                     }
                 });
@@ -1999,7 +2123,7 @@ fn draw_update_subtab(
                         let rw = ui.available_width();
                         ui.set_width(rw);
                         ui.label(
-                            RichText::new("RELEASE NOTES & DETAILS")
+                            RichText::new(tr.upd_notes_title)
                                 .size(9.0)
                                 .strong()
                                 .color(tokens.text_weak),
@@ -2040,10 +2164,11 @@ fn draw_license_subtab(
     ui: &mut egui::Ui,
     avail_w: f32,
     cfg: &mut AppConfig,
+    tr: &Strings,
     tokens: ThemeTokens,
     out: &mut SettingsOutcome,
 ) {
-    let inner_w = (avail_w - 28.0).max(260.0);
+    let inner_w = (avail_w - 28.0).max(200.0);
     let frame_resp = egui::Frame::new()
         .fill(tokens.bg_card)
         .stroke(Stroke::new(1.0_f32, tokens.border))
@@ -2053,27 +2178,28 @@ fn draw_license_subtab(
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
 
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
-                        RichText::new("End-User Software License Agreement (MIT)")
+                        RichText::new(tr.lic_title)
                             .size(13.0)
                             .strong()
                             .color(tokens.text_strong),
                     );
                     ui.label(
-                        RichText::new(format!("Windows Audio Mixer {APP_VERSION} · Source repository: {REPO_SLUG}"))
+                        RichText::new(format!("Windows Audio Mixer {APP_VERSION} · {REPO_SLUG}"))
                             .size(9.5)
                             .color(tokens.text_weak),
                     );
                 });
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if ui.button("Copy License Text").clicked() {
+                    status_badge_pill(ui, "MIT", tokens.accent_purple, false, tokens);
+                    if ui.button(tr.lic_copy).clicked() {
                         out.copy_text = Some(MIT_LICENSE_TEXT.to_string());
                     }
-                    status_badge_pill(ui, "MIT License", tokens.accent_purple, false, tokens);
                 });
             });
 
@@ -2098,30 +2224,43 @@ fn draw_license_subtab(
                 });
 
             ui.add_space(10.0);
-            let third_w = ((inner_w - 16.0) / 3.0).max(160.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (title, body) in [
-                    (
-                        "PERMISSIONS",
-                        "Commercial use, modification, distribution, and private use are permitted.",
-                    ),
-                    (
-                        "CONDITIONS",
-                        "Include the original copyright notice and MIT permission notice in copies.",
-                    ),
-                    (
-                        "LIMITATIONS",
-                        "Provided \"as is\", without warranty or liability for audio/hardware issues.",
-                    ),
-                ] {
+            let items = [
+                (tr.lic_perm_t, tr.lic_perm_b),
+                (tr.lic_cond_t, tr.lic_cond_b),
+                (tr.lic_lim_t, tr.lic_lim_b),
+            ];
+            if inner_w >= 560.0 {
+                let third_w = ((inner_w - 16.0) / 3.0).max(150.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for (title, body) in items {
+                        egui::Frame::new()
+                            .fill(tokens.bg_inset)
+                            .stroke(Stroke::new(1.0_f32, tokens.border_soft))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(third_w - 20.0);
+                                ui.label(
+                                    RichText::new(title)
+                                        .size(9.0)
+                                        .strong()
+                                        .color(tokens.text_weak),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(RichText::new(body).size(9.5).color(tokens.text_mid));
+                            });
+                    }
+                });
+            } else {
+                for (title, body) in items {
                     egui::Frame::new()
                         .fill(tokens.bg_inset)
                         .stroke(Stroke::new(1.0_f32, tokens.border_soft))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
-                            ui.set_width(third_w - 20.0);
+                            ui.set_width((inner_w - 20.0).max(160.0));
                             ui.label(
                                 RichText::new(title)
                                     .size(9.0)
@@ -2131,44 +2270,44 @@ fn draw_license_subtab(
                             ui.add_space(2.0);
                             ui.label(RichText::new(body).size(9.5).color(tokens.text_mid));
                         });
+                    ui.add_space(6.0);
                 }
-            });
+            }
 
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.label(
-                        RichText::new("Acknowledge & Accept License Terms")
+                        RichText::new(tr.lic_ack_t)
                             .size(11.0)
                             .strong()
                             .color(tokens.text_strong),
                     );
                     ui.label(
-                        RichText::new("Confirm you have read and agree to the MIT software license terms above.")
+                        RichText::new(tr.lic_ack_b)
                             .size(9.5)
                             .color(tokens.text_weak),
                     );
                 });
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if cfg.license_accepted {
-                        status_badge_pill(ui, "Accepted ✓", tokens.accent_mint, true, tokens);
-                    } else if pill_action_button(
-                        ui,
-                        "Accept License",
-                        108.0,
-                        25.0,
-                        true,
-                        tokens.accent_purple,
-                        Color32::WHITE,
-                        tokens,
-                    )
-                    .clicked()
-                    {
-                        cfg.license_accepted = true;
-                        out.layout_dirty = true;
-                    }
-                });
+                if cfg.license_accepted {
+                    status_badge_pill(ui, tr.lic_accepted, tokens.accent_mint, true, tokens);
+                } else if pill_action_button(
+                    ui,
+                    tr.lic_accept,
+                    124.0,
+                    25.0,
+                    true,
+                    tokens.accent_purple,
+                    Color32::WHITE,
+                    tokens,
+                )
+                .clicked()
+                {
+                    cfg.license_accepted = true;
+                    out.layout_dirty = true;
+                }
             });
         });
     paint_glass_sheen(ui.painter(), frame_resp.response.rect, 11, tokens);
@@ -2183,7 +2322,7 @@ fn studio_card(
     tokens: ThemeTokens,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
-    let inner_w = (width - 28.0).max(240.0);
+    let inner_w = (width - 28.0).max(180.0);
     let resp = egui::Frame::new()
         .fill(tokens.bg_card)
         .stroke(Stroke::new(1.0_f32, tokens.border))
@@ -2398,7 +2537,7 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
             notes: format!("Unable to query GitHub releases; local build {APP_VERSION} is active."),
             checked_at,
             update_available: false,
-            status_label: "Offline".to_string(),
+            offline: true,
         };
     };
 
@@ -2408,7 +2547,7 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
             notes: format!("No published GitHub releases found yet; local build {APP_VERSION} is current."),
             checked_at,
             update_available: false,
-            status_label: "Up to Date".to_string(),
+            offline: false,
         };
     }
 
@@ -2421,7 +2560,7 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
                 notes: format!("No published GitHub releases found yet; local build {APP_VERSION} is current."),
                 checked_at,
                 update_available: false,
-                status_label: "Up to Date".to_string(),
+                offline: false,
             };
         }
     };
@@ -2462,11 +2601,7 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
             },
             checked_at,
             update_available: newer,
-            status_label: if newer {
-                "Update Available".to_string()
-            } else {
-                "Up to Date".to_string()
-            },
+            offline: false,
         }
     } else {
         UpdateCheckResult {
@@ -2474,7 +2609,7 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
             notes: format!("No published GitHub releases found yet; local build {APP_VERSION} is current."),
             checked_at,
             update_available: false,
-            status_label: "Up to Date".to_string(),
+            offline: false,
         }
     }
 }

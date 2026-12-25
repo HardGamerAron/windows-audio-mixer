@@ -94,6 +94,8 @@ impl MixerApp {
         let start_tray = config.start_minimized_to_tray && config.minimize_to_tray_on_close;
         if start_tray {
             cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(320.0, 130.0)));
+            cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
         }
 
@@ -204,12 +206,13 @@ impl MixerApp {
     fn enter_tray_mode(&mut self, ctx: &egui::Context) {
         if !self.tray_mode {
             let cur = ctx.screen_rect().size();
-            if cur.x >= 720.0 && cur.y >= 480.0 {
+            if cur.x >= 520.0 && cur.y >= 360.0 {
                 self.last_window_size = cur;
             }
             self.tray_mode = true;
             self.header_popup = HeaderPopup::None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(320.0, 130.0)));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
         }
     }
@@ -217,6 +220,7 @@ impl MixerApp {
     fn exit_tray_mode(&mut self, ctx: &egui::Context) {
         if self.tray_mode {
             self.tray_mode = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(640.0, 460.0)));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.last_window_size));
         }
     }
@@ -752,16 +756,18 @@ impl MixerApp {
         let (engine_ms, output_ms, bus_fx_ms, hw_total_ms, bus_total_ms, hw_rows, bus_rows) =
             self.compute_latency_stats();
 
-        let popup_w = match self.header_popup {
+        let screen = ctx.screen_rect();
+        let base_popup_w = match self.header_popup {
             HeaderPopup::Clock => 270.0_f32,
             HeaderPopup::HwLatency | HeaderPopup::BusLatency => 296.0_f32,
             HeaderPopup::None => return,
         };
-        let screen = ctx.screen_rect();
+        let popup_w = base_popup_w.min((screen.width() - 16.0).max(220.0));
         let x = self
             .popup_anchor_x
             .clamp(screen.left() + 8.0, (screen.right() - popup_w - 8.0).max(8.0));
         let pos = Pos2::new(x, screen.top() + 42.0);
+        let max_popup_h = (screen.height() - 64.0).max(160.0);
 
         let mut restart_needed = false;
         let area_resp = egui::Area::new(egui::Id::new("header_telemetry_popup"))
@@ -780,7 +786,11 @@ impl MixerApp {
                     })
                     .inner_margin(Margin::same(14))
                     .show(ui, |ui| {
-                        ui.set_width(popup_w - 28.0);
+                        ui.set_width((popup_w - 28.0).max(180.0));
+                        egui::ScrollArea::vertical()
+                            .max_height(max_popup_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
                         match self.header_popup {
                             HeaderPopup::Clock => {
                                 ui.label(
@@ -945,6 +955,7 @@ impl MixerApp {
                             }
                             HeaderPopup::None => {}
                         }
+                        });
                     });
                 paint_glass_sheen(ui.painter(), frame_resp.response.rect, 10, tokens);
             });
@@ -976,8 +987,8 @@ impl MixerApp {
             ui.add_space(6.0);
         }
 
-        let total_h = ui.available_height().max(400.0);
-        let strip_h = (total_h - 32.0).max(360.0);
+        let total_h = ui.available_height().max(260.0);
+        let strip_h = (total_h - 32.0).max(220.0);
 
         let hw_indices = self.config.hardware_indices();
         let bus_indices = self.config.virtual_indices();
@@ -1252,7 +1263,7 @@ impl MixerApp {
                                                                     .iter()
                                                                     .find(|d| d.id == ch.device_id)
                                                                     .map(|d| d.label.as_str())
-                                                                    .unwrap_or("Default Microphone");
+                                                                    .unwrap_or(tr.default_mic);
                                                                 let shown = truncate_chars(
                                                                     cur_label, max_chars,
                                                                 );
@@ -1848,9 +1859,10 @@ impl MixerApp {
             let sr = self.engine.active_sample_rate as f32;
 
             let screen = ctx.screen_rect();
-            let max_w = (screen.width() - 48.0).clamp(360.0, 800.0);
-            let max_h = (screen.height() - 64.0).clamp(340.0, 620.0);
-            let default_w = max_w.min(600.0);
+            let max_w = (screen.width() - 24.0).max(320.0);
+            let max_h = (screen.height() - 36.0).max(240.0);
+            let default_w = (screen.width() * 0.72).clamp(320.0, 960.0).min(max_w);
+            let default_h = (screen.height() * 0.76).clamp(240.0, 740.0).min(max_h);
             let win_frame = egui::Frame::window(&ctx.style())
                 // Opaque enough that the console behind never competes with the text.
                 .fill(tokens.bg_card.to_opaque())
@@ -1862,9 +1874,12 @@ impl MixerApp {
                     .id(egui::Id::new(id))
                     .collapsible(false)
                     .resizable(true)
-                    .default_size([default_w, max_h])
+                    .constrain(true)
+                    .min_width(320.0)
+                    .min_height(240.0)
                     .max_width(max_w)
                     .max_height(max_h)
+                    .default_size([default_w, default_h])
                     .default_pos(screen.center())
                     .pivot(egui::Align2::CENTER_CENTER)
                     .frame(win_frame)
@@ -2075,7 +2090,7 @@ fn draw_output_strip(
                             .iter()
                             .find(|d| d.id == bus.device_id)
                             .map(|d| d.label.as_str())
-                            .unwrap_or("Default Speaker");
+                            .unwrap_or(tr.default_speaker);
                         let shown = truncate_chars(cur_label, max_chars);
                         egui::ComboBox::from_id_salt(("out_dev", &bus.id))
                             .width(combo_w)
@@ -2353,6 +2368,7 @@ impl eframe::App for MixerApp {
 
 impl MixerApp {
     fn draw_tray_dock(&mut self, ctx: &egui::Context, tr: &Strings, tokens: ThemeTokens) {
+        self.handle_window_resize(ctx);
         let peak = self.engine.meters.max_peak();
         let peak_txt = if peak > 0.0004 {
             format!("{:.1} dB", gain_to_db(peak))
@@ -2383,15 +2399,15 @@ impl MixerApp {
                                 .strong()
                                 .color(tokens.text_strong),
                         );
-                        status_badge_pill(ui, "TRAY DOCK", tokens.accent_purple, true, tokens);
+                        status_badge_pill(ui, tr.tray_dock, tokens.accent_purple, true, tokens);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").on_hover_text("Exit").clicked() {
+                            if ui.small_button("×").on_hover_text(tr.tray_exit).clicked() {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                             if pill_action_button(
                                 ui,
-                                "Restore",
-                                62.0,
+                                tr.tray_restore,
+                                68.0,
                                 21.0,
                                 true,
                                 tokens.accent_purple,
@@ -2434,8 +2450,12 @@ impl MixerApp {
 
                     if pill_action_button(
                         ui,
-                        if hw_muted { "Unmute HW" } else { "Mute HW" },
-                        86.0,
+                        if hw_muted {
+                            tr.tray_unmute_hw
+                        } else {
+                            tr.tray_mute_hw
+                        },
+                        94.0,
                         24.0,
                         hw_muted,
                         Color32::from_rgb(0xef, 0x44, 0x44),
@@ -2454,7 +2474,7 @@ impl MixerApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("PEAK {peak_txt}"))
+                            RichText::new(format!("{} {peak_txt}", tr.tray_peak))
                                 .monospace()
                                 .size(10.5)
                                 .color(tokens.text_mid),
@@ -2464,7 +2484,7 @@ impl MixerApp {
 
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Press Ctrl+Shift+H or Restore to reopen full console.")
+                    RichText::new(tr.tray_hint)
                         .size(9.5)
                         .color(tokens.text_weak),
                 );

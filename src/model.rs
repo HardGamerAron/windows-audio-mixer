@@ -104,9 +104,9 @@ impl Language {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum UiPreset {
-    #[default]
     StudioGlass,
     MinimalOverlay,
+    #[default]
     DeepSlate,
     DaylightFrost,
     CompactStreamer,
@@ -115,52 +115,52 @@ pub enum UiPreset {
 
 impl UiPreset {
     pub const SELECTABLE: [UiPreset; 5] = [
+        UiPreset::DeepSlate,
         UiPreset::StudioGlass,
         UiPreset::MinimalOverlay,
-        UiPreset::DeepSlate,
         UiPreset::DaylightFrost,
         UiPreset::CompactStreamer,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
-            UiPreset::StudioGlass => "Studio Glass",
-            UiPreset::MinimalOverlay => "Minimal Overlay",
             UiPreset::DeepSlate => "Deep Slate",
-            UiPreset::DaylightFrost => "Daylight Frost",
-            UiPreset::CompactStreamer => "Compact Streamer",
+            UiPreset::StudioGlass => "Slate Glass",
+            UiPreset::MinimalOverlay => "Slate Minimal",
+            UiPreset::DaylightFrost => "Slate Violet",
+            UiPreset::CompactStreamer => "Slate Compact",
             UiPreset::Custom => "Custom",
         }
     }
 
     pub fn tag(self) -> &'static str {
         match self {
-            UiPreset::StudioGlass => "AUTO · 78%",
-            UiPreset::MinimalOverlay => "AUTO · 58%",
-            UiPreset::DeepSlate => "DARK · 92%",
-            UiPreset::DaylightFrost => "LIGHT · 82%",
-            UiPreset::CompactStreamer => "DARK · 76%",
+            UiPreset::DeepSlate => "SLATE · 92%",
+            UiPreset::StudioGlass => "GLASS · 86%",
+            UiPreset::MinimalOverlay => "CLEAN · 74%",
+            UiPreset::DaylightFrost => "VIOLET · 88%",
+            UiPreset::CompactStreamer => "COMPACT · 92%",
             UiPreset::Custom => "CUSTOM",
         }
     }
 
     pub fn desc(self) -> &'static str {
         match self {
-            UiPreset::StudioGlass => "Balanced frosted neutral glass with full telemetry and standard strips.",
-            UiPreset::MinimalOverlay => "Ultra-transparent glass letting the background pass through with minimal chrome.",
-            UiPreset::DeepSlate => "Higher-opacity cool slate glass for crisp readability over busy wallpapers.",
-            UiPreset::DaylightFrost => "Bright frosted glass tuned for light desktop themes and daytime clarity.",
-            UiPreset::CompactStreamer => "Tighter channel strips with emerald accents so more inputs fit side-by-side.",
+            UiPreset::DeepSlate => "High-contrast cool slate surfaces for crisp readability over busy wallpapers.",
+            UiPreset::StudioGlass => "Cool deep-slate palette with subtle frosted glass panels and telemetry.",
+            UiPreset::MinimalOverlay => "Streamlined deep slate hiding telemetry and extra chrome for low clutter.",
+            UiPreset::DaylightFrost => "Deep-slate surfaces paired with muted violet glass accents and full telemetry.",
+            UiPreset::CompactStreamer => "Deep-slate palette with tighter channel strips so more inputs fit side-by-side.",
             UiPreset::Custom => "Customized appearance and layout settings.",
         }
     }
 
     pub fn dot_rgb(self) -> [u8; 3] {
         match self {
-            UiPreset::StudioGlass => [0x8b, 0x5c, 0xf6],
-            UiPreset::MinimalOverlay => [0x60, 0xa5, 0xfa],
             UiPreset::DeepSlate => [0x64, 0x74, 0x8b],
-            UiPreset::DaylightFrost => [0x38, 0xbd, 0xf8],
+            UiPreset::StudioGlass => [0x47, 0x55, 0x69],
+            UiPreset::MinimalOverlay => [0x94, 0xa3, 0xb8],
+            UiPreset::DaylightFrost => [0x8b, 0x5c, 0xf6],
             UiPreset::CompactStreamer => [0x2e, 0xe6, 0xa6],
             UiPreset::Custom => [0xa7, 0x8b, 0xfa],
         }
@@ -748,16 +748,16 @@ impl Default for AppConfig {
             show_source_badges: true,
             show_active_glow: true,
             confirm_delete: false,
-            skin: Skin::StudioGlass,
-            glass_opacity: default_glass_opacity(),
-            ambient_backdrop: true,
-            last_dark_skin: Skin::StudioGlass,
+            skin: Skin::Obsidian,
+            glass_opacity: 0.92,
+            ambient_backdrop: false,
+            last_dark_skin: Skin::Obsidian,
             dsp_migrated: true,
             launch_on_startup: false,
             startup_delay_secs: 0,
             minimize_to_tray_on_close: true,
             start_minimized_to_tray: false,
-            ui_preset: UiPreset::StudioGlass,
+            ui_preset: UiPreset::DeepSlate,
             ui_zoom: default_ui_zoom(),
             enable_hotkeys: true,
             hardware_media_session: true,
@@ -904,42 +904,50 @@ impl AppConfig {
     pub fn apply_ui_preset(&mut self, preset: UiPreset) {
         self.ui_preset = preset;
         match preset {
-            UiPreset::StudioGlass => {
-                self.skin = Skin::StudioGlass;
-                self.last_dark_skin = Skin::StudioGlass;
-                self.glass_opacity = 0.78;
-                self.ambient_backdrop = true;
-                self.compact_strips = false;
-                self.show_top_telemetry_cards = true;
-            }
-            UiPreset::MinimalOverlay => {
-                self.skin = Skin::StudioGlass;
-                self.last_dark_skin = Skin::StudioGlass;
-                self.glass_opacity = 0.58;
-                self.ambient_backdrop = true;
-                self.compact_strips = true;
-                self.show_top_telemetry_cards = false;
-            }
             UiPreset::DeepSlate => {
                 self.skin = Skin::Obsidian;
                 self.last_dark_skin = Skin::Obsidian;
                 self.glass_opacity = 0.92;
                 self.ambient_backdrop = false;
                 self.compact_strips = false;
+                self.show_top_telemetry_cards = true;
+                self.show_signal_path_hint = true;
             }
-            UiPreset::DaylightFrost => {
-                self.skin = Skin::DaylightGlass;
-                self.glass_opacity = 0.82;
+            UiPreset::StudioGlass => {
+                self.skin = Skin::StudioGlass;
+                self.last_dark_skin = Skin::StudioGlass;
+                self.glass_opacity = 0.86;
                 self.ambient_backdrop = true;
                 self.compact_strips = false;
+                self.show_top_telemetry_cards = true;
+                self.show_signal_path_hint = true;
+            }
+            UiPreset::MinimalOverlay => {
+                self.skin = Skin::StudioGlass;
+                self.last_dark_skin = Skin::StudioGlass;
+                self.glass_opacity = 0.74;
+                self.ambient_backdrop = false;
+                self.compact_strips = true;
+                self.show_top_telemetry_cards = false;
+                self.show_signal_path_hint = false;
+            }
+            UiPreset::DaylightFrost => {
+                self.skin = Skin::MidnightViolet;
+                self.last_dark_skin = Skin::MidnightViolet;
+                self.glass_opacity = 0.88;
+                self.ambient_backdrop = false;
+                self.compact_strips = false;
+                self.show_top_telemetry_cards = true;
+                self.show_signal_path_hint = true;
             }
             UiPreset::CompactStreamer => {
-                self.skin = Skin::AuroraGlass;
-                self.last_dark_skin = Skin::AuroraGlass;
-                self.glass_opacity = 0.76;
-                self.ambient_backdrop = true;
+                self.skin = Skin::Obsidian;
+                self.last_dark_skin = Skin::Obsidian;
+                self.glass_opacity = 0.92;
+                self.ambient_backdrop = false;
                 self.compact_strips = true;
                 self.show_top_telemetry_cards = true;
+                self.show_signal_path_hint = true;
             }
             UiPreset::Custom => {}
         }
@@ -966,7 +974,7 @@ impl AppConfig {
         self.show_active_glow = def.show_active_glow;
         self.confirm_delete = def.confirm_delete;
         self.reset_audio_settings();
-        self.apply_ui_preset(UiPreset::StudioGlass);
+        self.apply_ui_preset(UiPreset::DeepSlate);
     }
 
     pub fn clear_saved_mixer_routing(&mut self) {

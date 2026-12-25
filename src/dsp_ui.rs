@@ -45,7 +45,7 @@ pub fn dsp_rack(
     tokens: ThemeTokens,
 ) -> DspResponse {
     if state.adding {
-        return DspResponse { changed: picker(ui, state, nodes, next_id, tokens) };
+        return DspResponse { changed: picker(ui, state, nodes, next_id, tr, tokens) };
     }
 
     let mut changed = false;
@@ -53,11 +53,11 @@ pub fn dsp_rack(
     let mut swap = None;
 
     let avail = ui.available_size();
-    let rail_w = 196.0_f32.min((avail.x * 0.42).max(168.0)).max(168.0);
-    let pane_w = (avail.x - rail_w - 14.0).max(240.0);
+    let rail_w = (avail.x * 0.34).clamp(150.0, 220.0);
+    let pane_w = (avail.x - rail_w - 14.0).max(200.0);
 
     ui.allocate_ui(Vec2::new(rail_w, avail.y), |ui| {
-        rail_ui(ui, state, nodes, tokens, &mut changed, &mut remove, &mut swap);
+        rail_ui(ui, state, nodes, tr, tokens, &mut changed, &mut remove, &mut swap);
     });
     ui.add_space(14.0);
     ui.allocate_ui(Vec2::new(pane_w, avail.y), |ui| {
@@ -77,10 +77,12 @@ pub fn dsp_rack(
 
 // ---------------------------------------------------------------- left rail
 
+#[allow(clippy::too_many_arguments)]
 fn rail_ui(
     ui: &mut Ui,
     state: &mut DspUi,
     nodes: &mut Vec<DspNode>,
+    tr: &Strings,
     tokens: ThemeTokens,
     changed: &mut bool,
     remove: &mut Option<usize>,
@@ -101,6 +103,7 @@ fn rail_ui(
                     count,
                     node,
                     selected,
+                    tr,
                     tokens,
                     changed,
                     remove,
@@ -112,7 +115,7 @@ fn rail_ui(
             if nodes.is_empty() {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("No effects\non this channel.")
+                    RichText::new(tr.dsp_no_fx_rail)
                         .monospace()
                         .size(9.5)
                         .color(tokens.text_weak),
@@ -120,7 +123,7 @@ fn rail_ui(
             }
         });
     ui.add_space(8.0);
-    if add_node_button(ui, tokens).clicked() {
+    if add_node_button(ui, tr, tokens).clicked() {
         state.adding = true;
         state.search.clear();
     }
@@ -133,6 +136,7 @@ fn rail_row(
     count: usize,
     node: &mut DspNode,
     selected: bool,
+    tr: &Strings,
     tokens: ThemeTokens,
     changed: &mut bool,
     remove: &mut Option<usize>,
@@ -208,8 +212,8 @@ fn rail_row(
         if dn_r.clicked() && can_dn {
             *swap = Some((i, i + 1));
         }
-        up_r.on_hover_text("Move up in the chain");
-        dn_r.on_hover_text("Move down in the chain");
+        up_r.on_hover_text(tr.dsp_move_up);
+        dn_r.on_hover_text(tr.dsp_move_dn);
     }
 
     // BYP pill toggles the node's bypass.
@@ -224,7 +228,7 @@ fn rail_row(
     p.text(
         byp.center(),
         Align2::CENTER_CENTER,
-        "BYP",
+        tr.dsp_byp,
         FontId::monospace(8.0),
         if !node.enabled { tokens.accent_mint } else { tokens.text_weak },
     );
@@ -233,9 +237,9 @@ fn rail_row(
         *changed = true;
     }
     byp_r.on_hover_text(if node.enabled {
-        "Bypass this node"
+        tr.dsp_byp_tip
     } else {
-        "Node is bypassed — click to enable"
+        tr.dsp_byp_off_tip
     });
 
     // X removes the node.
@@ -251,7 +255,7 @@ fn rail_row(
     if x_r.clicked() {
         *remove = Some(i);
     }
-    x_r.on_hover_text("Remove this node");
+    x_r.on_hover_text(tr.dsp_remove_tip);
 
     if resp.clicked() {
         *selected_out = Some(node.id);
@@ -276,10 +280,10 @@ fn pane_ui(
     let Some(idx) = nodes.iter().position(|n| Some(n.id) == state.selected) else {
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.32);
-            ui.label(RichText::new("No effects on this channel yet.").color(tokens.text_weak));
+            ui.label(RichText::new(tr.dsp_no_fx_pane).color(tokens.text_weak));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Add a node from the list on the left.")
+                RichText::new(tr.dsp_no_fx_hint)
                     .size(10.5)
                     .color(tokens.text_weak),
             );
@@ -299,7 +303,7 @@ fn pane_ui(
                 .color(tokens.text_strong),
         );
         if !node.enabled {
-            ui.label(RichText::new("BYPASSED").monospace().size(9.0).color(ORANGE));
+            ui.label(RichText::new(tr.dsp_bypassed).monospace().size(9.0).color(ORANGE));
         }
     });
     ui.add_space(4.0);
@@ -336,12 +340,12 @@ fn pane_ui(
                     .max_height(body_h - 6.0)
                     .show(ui, |ui| {
                         if kind.needs_sidechain() {
-                            sidechain_row(ui, node, sidechains, tokens, changed);
+                            sidechain_row(ui, node, sidechains, tr, tokens, changed);
                         }
                         match tier_groups(kind) {
                             Some((beginner, intermediate)) => {
-                                group_rows(ui, node, beginner, 0, state, tokens, changed);
-                                group_rows(ui, node, intermediate, 1, state, tokens, changed);
+                                group_rows(ui, node, beginner, 0, state, tr, tokens, changed);
+                                group_rows(ui, node, intermediate, 1, state, tr, tokens, changed);
                             }
                             None => {
                                 let all: Vec<usize> = (0..specs.len()).collect();
@@ -372,21 +376,23 @@ fn tier_groups(kind: NodeKind) -> Option<(&'static [usize], &'static [usize])> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn group_rows(
     ui: &mut Ui,
     node: &mut DspNode,
     indices: &'static [usize],
     tier: usize,
     state: &mut DspUi,
+    tr: &Strings,
     tokens: ThemeTokens,
     changed: &mut bool,
 ) {
     let (title, sub, dot) = match tier {
-        0 => ("BEGINNER", "the essentials", tokens.accent_mint),
-        1 => ("INTERMEDIATE", "more control", ORANGE),
-        _ => ("ADVANCED", "fine-tuning", VIOLET),
+        0 => (tr.dsp_tier_beg, tr.dsp_tier_beg_sub, tokens.accent_mint),
+        1 => (tr.dsp_tier_int, tr.dsp_tier_int_sub, ORANGE),
+        _ => (tr.dsp_tier_adv, tr.dsp_tier_adv_sub, VIOLET),
     };
-    group_header(ui, &mut state.open[tier], title, sub, dot, tokens);
+    group_header(ui, &mut state.open[tier], title, sub, dot, tr, tokens);
     if state.open[tier] {
         *changed |= param_rows(ui, node, indices, tokens);
         ui.add_space(4.0);
@@ -394,7 +400,15 @@ fn group_rows(
     ui.add_space(4.0);
 }
 
-fn group_header(ui: &mut Ui, open: &mut bool, title: &str, sub: &str, dot: Color32, tokens: ThemeTokens) {
+fn group_header(
+    ui: &mut Ui,
+    open: &mut bool,
+    title: &str,
+    sub: &str,
+    dot: Color32,
+    tr: &Strings,
+    tokens: ThemeTokens,
+) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
     let p = ui.painter_at(rect);
     let cy = rect.center().y;
@@ -418,21 +432,22 @@ fn group_header(ui: &mut Ui, open: &mut bool, title: &str, sub: &str, dot: Color
     if resp.clicked() {
         *open = !*open;
     }
-    resp.on_hover_text(if *open { "Hide these controls" } else { "Show these controls" });
+    resp.on_hover_text(if *open { tr.dsp_hide_tip } else { tr.dsp_show_tip });
 }
 
 fn sidechain_row(
     ui: &mut Ui,
     node: &mut DspNode,
     sidechains: &[(String, String)],
+    tr: &Strings,
     tokens: ThemeTokens,
     changed: &mut bool,
 ) {
-    ui.label(RichText::new("SIDECHAIN").monospace().size(10.5).color(tokens.text_mid));
+    ui.label(RichText::new(tr.dsp_sidechain).monospace().size(10.5).color(tokens.text_mid));
     let shown = sidechains
         .iter()
         .find(|(id, _)| Some(id) == node.sidechain.as_ref())
-        .map_or("Pick a channel", |(_, label)| label.as_str());
+        .map_or(tr.dsp_pick_ch, |(_, label)| label.as_str());
     egui::ComboBox::from_id_salt(egui::Id::new(("sidechain", node.id)))
         .selected_text(shown)
         .width(ui.available_width().min(220.0))
@@ -945,14 +960,14 @@ fn fmt_k(hz: f32) -> String {
 
 // ------------------------------------------------------------------- picker
 
-fn add_node_button(ui: &mut Ui, tokens: ThemeTokens) -> egui::Response {
+fn add_node_button(ui: &mut Ui, tr: &Strings, tokens: ThemeTokens) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
     let painter = ui.painter_at(rect);
     let col = if response.hovered() { tokens.accent_mint } else { tokens.text_weak };
     let r = rect.shrink(1.0);
     let outline = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
     painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0_f32, col), 4.0, 3.0));
-    painter.text(rect.center(), Align2::CENTER_CENTER, "+  ADD NODE", FontId::monospace(11.5), col);
+    painter.text(rect.center(), Align2::CENTER_CENTER, tr.dsp_add_node_btn, FontId::monospace(11.5), col);
     response
 }
 
@@ -961,20 +976,20 @@ fn picker(
     state: &mut DspUi,
     nodes: &mut Vec<DspNode>,
     next_id: &mut u64,
+    tr: &Strings,
     tokens: ThemeTokens,
 ) -> bool {
     let mut added = false;
-    ui.set_min_height(520.0_f32.min(ui.ctx().screen_rect().height() - 150.0));
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("ADD DSP NODE")
+            RichText::new(tr.dsp_add_title)
                 .monospace()
                 .size(11.5)
                 .strong()
                 .color(tokens.text_strong),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Back").clicked() {
+            if ui.button(tr.dsp_back).clicked() {
                 state.adding = false;
             }
         });
@@ -982,7 +997,7 @@ fn picker(
     ui.separator();
     ui.add(
         egui::TextEdit::singleline(&mut state.search)
-            .hint_text("Search nodes…  (e.g. reverb, telephone, robot)")
+            .hint_text(tr.dsp_search_hint)
             .font(FontId::monospace(12.0))
             .margin(Margin::symmetric(10, 7))
             .desired_width(f32::INFINITY),
@@ -997,7 +1012,7 @@ fn picker(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if found.is_empty() {
-                ui.label(RichText::new("No node matches that search.").color(tokens.text_weak));
+                ui.label(RichText::new(tr.dsp_no_match).color(tokens.text_weak));
             }
             let gap = 6.0;
             let card_w = ((ui.available_width() - gap - 6.0) * 0.5).max(150.0);

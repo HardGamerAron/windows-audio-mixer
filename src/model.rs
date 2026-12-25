@@ -34,6 +34,44 @@ pub fn bus_rgb(index: usize) -> [u8; 3] {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Skin {
+    #[default]
+    StudioGlass,
+    Obsidian,
+    AuroraGlass,
+    MidnightViolet,
+    DaylightGlass,
+}
+
+impl Skin {
+    pub const ALL: [Skin; 5] = [
+        Skin::StudioGlass,
+        Skin::Obsidian,
+        Skin::AuroraGlass,
+        Skin::MidnightViolet,
+        Skin::DaylightGlass,
+    ];
+
+    pub fn is_dark(self) -> bool {
+        !matches!(self, Skin::DaylightGlass)
+    }
+
+    pub fn is_glass(self) -> bool {
+        !matches!(self, Skin::Obsidian)
+    }
+
+    pub fn preview_swatches(self) -> ([u8; 3], [u8; 3], [u8; 3]) {
+        match self {
+            Skin::StudioGlass => ([0x08, 0x0b, 0x10], [0x2e, 0xe6, 0xa6], [0x22, 0xd3, 0xee]),
+            Skin::Obsidian => ([0x06, 0x08, 0x0a], [0x2e, 0xe6, 0xa6], [0x47, 0x55, 0x69]),
+            Skin::AuroraGlass => ([0x07, 0x14, 0x18], [0x34, 0xd3, 0x99], [0x38, 0xbd, 0xf8]),
+            Skin::MidnightViolet => ([0x0d, 0x0a, 0x19], [0xc0, 0x84, 0xfc], [0xf4, 0x72, 0xb6]),
+            Skin::DaylightGlass => ([0xe4, 0xec, 0xf5], [0x0d, 0x94, 0x88], [0x3b, 0x82, 0xf6]),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Language {
     #[default]
     English,
@@ -232,6 +270,10 @@ fn default_meter_fps() -> u32 {
     24
 }
 
+fn default_glass_opacity() -> f32 {
+    0.78
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub inputs: Vec<InputChannel>,
@@ -271,6 +313,12 @@ pub struct AppConfig {
     pub show_active_glow: bool,
     #[serde(default)]
     pub confirm_delete: bool,
+    #[serde(default)]
+    pub skin: Skin,
+    #[serde(default = "default_glass_opacity")]
+    pub glass_opacity: f32,
+    #[serde(default = "default_true")]
+    pub ambient_backdrop: bool,
 }
 
 impl Default for AppConfig {
@@ -401,6 +449,9 @@ impl Default for AppConfig {
             show_source_badges: true,
             show_active_glow: true,
             confirm_delete: false,
+            skin: Skin::StudioGlass,
+            glass_opacity: default_glass_opacity(),
+            ambient_backdrop: true,
         }
     }
 }

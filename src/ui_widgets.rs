@@ -1,6 +1,6 @@
 use crate::dsp::eq_response_db;
 use crate::i18n::Strings;
-use crate::model::{db_to_norm, gain_to_db, norm_to_db, EqBand, FilterKind};
+use crate::model::{db_to_norm, gain_to_db, norm_to_db, EqBand, FilterKind, Skin};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
@@ -9,6 +9,7 @@ use eframe::egui::{
 #[derive(Clone, Copy)]
 pub struct ThemeTokens {
     pub dark: bool,
+    pub is_glass: bool,
     pub bg_window: Color32,
     pub bg_topbar: Color32,
     pub bg_strip: Color32,
@@ -16,19 +17,52 @@ pub struct ThemeTokens {
     pub bg_card: Color32,
     pub border: Color32,
     pub border_soft: Color32,
+    pub specular_top: Color32,
+    pub glass_sheen: Color32,
     pub text_strong: Color32,
     pub text_mid: Color32,
     pub text_weak: Color32,
     pub knob_fill: Color32,
     pub knob_border: Color32,
     pub accent_mint: Color32,
+    pub accent_secondary: Color32,
+    pub ambient_a: [u8; 3],
+    pub ambient_b: [u8; 3],
+    pub ambient_c: [u8; 3],
 }
 
 impl ThemeTokens {
-    pub fn from_mode(dark: bool) -> Self {
-        if dark {
-            Self {
+    pub fn from_skin(skin: Skin, glass_opacity: f32) -> Self {
+        let frost = glass_opacity.clamp(0.55, 1.0);
+        let glass_alpha = |base: f32| -> u8 { (base * frost).round().clamp(110.0, 255.0) as u8 };
+
+        match skin {
+            Skin::StudioGlass => Self {
                 dark: true,
+                is_glass: true,
+                bg_window: Color32::from_rgb(0x07, 0x0a, 0x0f),
+                bg_topbar: Color32::from_rgba_unmultiplied(15, 20, 28, glass_alpha(228.0)),
+                bg_strip: Color32::from_rgba_unmultiplied(19, 24, 33, glass_alpha(210.0)),
+                bg_inset: Color32::from_rgba_unmultiplied(10, 13, 18, glass_alpha(225.0)),
+                bg_card: Color32::from_rgba_unmultiplied(18, 23, 31, glass_alpha(212.0)),
+                border: Color32::from_rgba_unmultiplied(180, 200, 230, 42),
+                border_soft: Color32::from_rgba_unmultiplied(255, 255, 255, 24),
+                specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 42),
+                glass_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 9),
+                text_strong: Color32::from_rgb(0xf4, 0xf7, 0xfb),
+                text_mid: Color32::from_rgb(0xc8, 0xd0, 0xdc),
+                text_weak: Color32::from_rgb(0x82, 0x8d, 0x9f),
+                knob_fill: Color32::from_rgb(0xfb, 0xfd, 0xff),
+                knob_border: Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+                accent_mint: Color32::from_rgb(0x2e, 0xe6, 0xa6),
+                accent_secondary: Color32::from_rgb(0x22, 0xd3, 0xee),
+                ambient_a: [0x2e, 0xe6, 0xa6],
+                ambient_b: [0x22, 0xd3, 0xee],
+                ambient_c: [0x8b, 0x5c, 0xf6],
+            },
+            Skin::Obsidian => Self {
+                dark: true,
+                is_glass: false,
                 bg_window: Color32::from_rgb(0x06, 0x08, 0x0a),
                 bg_topbar: Color32::from_rgb(0x0c, 0x0f, 0x13),
                 bg_strip: Color32::from_rgb(0x11, 0x13, 0x17),
@@ -36,30 +70,88 @@ impl ThemeTokens {
                 bg_card: Color32::from_rgb(0x10, 0x13, 0x18),
                 border: Color32::from_rgb(0x25, 0x2a, 0x33),
                 border_soft: Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+                specular_top: Color32::TRANSPARENT,
+                glass_sheen: Color32::TRANSPARENT,
                 text_strong: Color32::from_rgb(0xf4, 0xf6, 0xfa),
                 text_mid: Color32::from_rgb(0xc6, 0xcc, 0xd6),
                 text_weak: Color32::from_rgb(0x7c, 0x85, 0x94),
                 knob_fill: Color32::from_rgb(0xfb, 0xfc, 0xfe),
                 knob_border: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
                 accent_mint: Color32::from_rgb(0x2e, 0xe6, 0xa6),
-            }
-        } else {
-            Self {
+                accent_secondary: Color32::from_rgb(0x22, 0xd3, 0xee),
+                ambient_a: [0x2e, 0xe6, 0xa6],
+                ambient_b: [0x22, 0xd3, 0xee],
+                ambient_c: [0x60, 0xa5, 0xfa],
+            },
+            Skin::AuroraGlass => Self {
+                dark: true,
+                is_glass: true,
+                bg_window: Color32::from_rgb(0x05, 0x0e, 0x13),
+                bg_topbar: Color32::from_rgba_unmultiplied(10, 26, 33, glass_alpha(224.0)),
+                bg_strip: Color32::from_rgba_unmultiplied(13, 30, 38, glass_alpha(205.0)),
+                bg_inset: Color32::from_rgba_unmultiplied(7, 17, 22, glass_alpha(222.0)),
+                bg_card: Color32::from_rgba_unmultiplied(12, 28, 36, glass_alpha(208.0)),
+                border: Color32::from_rgba_unmultiplied(100, 210, 225, 48),
+                border_soft: Color32::from_rgba_unmultiplied(180, 240, 250, 26),
+                specular_top: Color32::from_rgba_unmultiplied(210, 250, 255, 48),
+                glass_sheen: Color32::from_rgba_unmultiplied(120, 235, 245, 11),
+                text_strong: Color32::from_rgb(0xf0, 0xfb, 0xfd),
+                text_mid: Color32::from_rgb(0xb8, 0xd9, 0xdf),
+                text_weak: Color32::from_rgb(0x6e, 0x97, 0xa3),
+                knob_fill: Color32::from_rgb(0xf2, 0xfe, 0xff),
+                knob_border: Color32::from_rgba_unmultiplied(0, 12, 18, 120),
+                accent_mint: Color32::from_rgb(0x34, 0xd3, 0x99),
+                accent_secondary: Color32::from_rgb(0x38, 0xbd, 0xf8),
+                ambient_a: [0x10, 0xb9, 0x81],
+                ambient_b: [0x0e, 0xa5, 0xe9],
+                ambient_c: [0x14, 0xb8, 0xa6],
+            },
+            Skin::MidnightViolet => Self {
+                dark: true,
+                is_glass: true,
+                bg_window: Color32::from_rgb(0x0b, 0x08, 0x15),
+                bg_topbar: Color32::from_rgba_unmultiplied(24, 17, 38, glass_alpha(228.0)),
+                bg_strip: Color32::from_rgba_unmultiplied(27, 20, 44, glass_alpha(208.0)),
+                bg_inset: Color32::from_rgba_unmultiplied(15, 11, 26, glass_alpha(226.0)),
+                bg_card: Color32::from_rgba_unmultiplied(25, 19, 41, glass_alpha(210.0)),
+                border: Color32::from_rgba_unmultiplied(192, 132, 252, 48),
+                border_soft: Color32::from_rgba_unmultiplied(230, 210, 255, 26),
+                specular_top: Color32::from_rgba_unmultiplied(245, 225, 255, 48),
+                glass_sheen: Color32::from_rgba_unmultiplied(200, 150, 255, 11),
+                text_strong: Color32::from_rgb(0xf8, 0xf5, 0xff),
+                text_mid: Color32::from_rgb(0xd4, 0xc7, 0xe8),
+                text_weak: Color32::from_rgb(0x8e, 0x7e, 0xaa),
+                knob_fill: Color32::from_rgb(0xfc, 0xfa, 0xff),
+                knob_border: Color32::from_rgba_unmultiplied(15, 5, 30, 120),
+                accent_mint: Color32::from_rgb(0xc0, 0x84, 0xfc),
+                accent_secondary: Color32::from_rgb(0xf4, 0x72, 0xb6),
+                ambient_a: [0x93, 0x33, 0xea],
+                ambient_b: [0xec, 0x48, 0x99],
+                ambient_c: [0x3b, 0x82, 0xf6],
+            },
+            Skin::DaylightGlass => Self {
                 dark: false,
-                bg_window: Color32::from_rgb(0xe8, 0xec, 0xf2),
-                bg_topbar: Color32::from_rgb(0xf2, 0xf5, 0xf9),
-                bg_strip: Color32::from_rgb(0xf8, 0xfa, 0xfc),
-                bg_inset: Color32::from_rgb(0xe4, 0xe9, 0xf0),
-                bg_card: Color32::from_rgb(0xf6, 0xf8, 0xfb),
-                border: Color32::from_rgb(0xcb, 0xd5, 0xe1),
-                border_soft: Color32::from_rgba_unmultiplied(15, 23, 42, 26),
+                is_glass: true,
+                bg_window: Color32::from_rgb(0xe3, 0xeb, 0xf5),
+                bg_topbar: Color32::from_rgba_unmultiplied(250, 252, 255, glass_alpha(226.0)),
+                bg_strip: Color32::from_rgba_unmultiplied(255, 255, 255, glass_alpha(206.0)),
+                bg_inset: Color32::from_rgba_unmultiplied(226, 234, 244, glass_alpha(220.0)),
+                bg_card: Color32::from_rgba_unmultiplied(255, 255, 255, glass_alpha(214.0)),
+                border: Color32::from_rgba_unmultiplied(15, 23, 42, 34),
+                border_soft: Color32::from_rgba_unmultiplied(15, 23, 42, 22),
+                specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 210),
+                glass_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 36),
                 text_strong: Color32::from_rgb(0x0f, 0x17, 0x2a),
                 text_mid: Color32::from_rgb(0x33, 0x41, 0x55),
                 text_weak: Color32::from_rgb(0x64, 0x74, 0x8b),
                 knob_fill: Color32::from_rgb(0x0f, 0x17, 0x2a),
                 knob_border: Color32::from_rgb(0xff, 0xff, 0xff),
                 accent_mint: Color32::from_rgb(0x0d, 0x94, 0x88),
-            }
+                accent_secondary: Color32::from_rgb(0x25, 0x63, 0xeb),
+                ambient_a: [0x2d, 0xd4, 0xbf],
+                ambient_b: [0x60, 0xa5, 0xfa],
+                ambient_c: [0xa7, 0x8b, 0xfa],
+            },
         }
     }
 }
@@ -96,6 +188,147 @@ pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// Soft ambient blurred radial glow backdrop behind translucent frosted-glass strips.
+/// Zero shaders, zero textures, zero idle GPU repaints.
+pub fn paint_glass_backdrop(painter: &egui::Painter, rect: Rect, tokens: ThemeTokens, enabled: bool) {
+    if !tokens.is_glass || !enabled {
+        return;
+    }
+    let w = rect.width().max(400.0);
+    let h = rect.height().max(300.0);
+    let alpha_scale = if tokens.dark { 1.0_f32 } else { 1.35_f32 };
+
+    let orbs: [(Pos2, f32, [u8; 3], f32); 3] = [
+        (
+            Pos2::new(rect.left() + w * 0.16, rect.top() + h * 0.18),
+            w.max(h) * 0.36,
+            tokens.ambient_a,
+            10.0 * alpha_scale,
+        ),
+        (
+            Pos2::new(rect.left() + w * 0.54, rect.top() + h * 0.82),
+            w.max(h) * 0.34,
+            tokens.ambient_b,
+            9.0 * alpha_scale,
+        ),
+        (
+            Pos2::new(rect.left() + w * 0.88, rect.top() + h * 0.24),
+            w.max(h) * 0.32,
+            tokens.ambient_c,
+            11.0 * alpha_scale,
+        ),
+    ];
+
+    for (center, radius, color, base_a) in orbs {
+        for layer in 0..5 {
+            let t = 1.0 - (layer as f32 * 0.18);
+            let a = (base_a * (0.45 + layer as f32 * 0.18)).round().clamp(1.0, 28.0) as u8;
+            painter.circle_filled(center, radius * t, rgba(color, a));
+        }
+    }
+}
+
+/// Subtle beveled glass top rim and soft upper frost sheen painted inside strips and cards.
+pub fn paint_glass_sheen(painter: &egui::Painter, rect: Rect, corner_radius: u8, tokens: ThemeTokens) {
+    if !tokens.is_glass {
+        return;
+    }
+    let sheen_h = (rect.height() * 0.22).clamp(16.0, 56.0);
+    let sheen_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + 1.0, rect.top() + 1.0),
+        Pos2::new(rect.right() - 1.0, (rect.top() + sheen_h).min(rect.bottom() - 1.0)),
+    );
+    painter.rect_filled(sheen_rect, CornerRadius::same(corner_radius), tokens.glass_sheen);
+
+    let pad = (corner_radius as f32 * 0.8).max(4.0);
+    if rect.width() > pad * 2.5 {
+        painter.line_segment(
+            [
+                Pos2::new(rect.left() + pad, rect.top() + 1.0),
+                Pos2::new(rect.right() - pad, rect.top() + 1.0),
+            ],
+            Stroke::new(1.0_f32, tokens.specular_top),
+        );
+    }
+}
+
+/// Clickable mini theme preview card for the Settings Skin selector.
+#[allow(clippy::too_many_arguments)]
+pub fn skin_swatch_card(
+    ui: &mut Ui,
+    label: &str,
+    bg_rgb: [u8; 3],
+    accent1: [u8; 3],
+    accent2: [u8; 3],
+    selected: bool,
+    tokens: ThemeTokens,
+) -> Response {
+    let w = 112.0;
+    let h = 44.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let painter = ui.painter_at(rect);
+
+    let bg = if selected {
+        blend(tokens.bg_inset, tokens.accent_mint, 0.14)
+    } else if response.hovered() {
+        blend(tokens.bg_inset, tokens.text_strong, 0.08)
+    } else {
+        tokens.bg_inset
+    };
+    let border = if selected {
+        tokens.accent_mint
+    } else if response.hovered() {
+        tokens.text_weak
+    } else {
+        tokens.border
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(7), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(if selected { 1.4_f32 } else { 1.0_f32 }, border),
+        StrokeKind::Inside,
+    );
+
+    // Mini swatch preview bar
+    let sw_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + 8.0, rect.top() + 7.0),
+        Pos2::new(rect.right() - 8.0, rect.top() + 19.0),
+    );
+    painter.rect_filled(sw_rect, CornerRadius::same(4), rgb(bg_rgb));
+    painter.rect_stroke(
+        sw_rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0_f32, tokens.border_soft),
+        StrokeKind::Inside,
+    );
+    painter.circle_filled(
+        Pos2::new(sw_rect.left() + 9.0, sw_rect.center().y),
+        3.5,
+        rgb(accent1),
+    );
+    painter.circle_filled(
+        Pos2::new(sw_rect.left() + 19.0, sw_rect.center().y),
+        3.5,
+        rgb(accent2),
+    );
+
+    painter.text(
+        Pos2::new(rect.center().x, rect.bottom() - 12.0),
+        Align2::CENTER_CENTER,
+        truncate_chars(label, 16),
+        FontId::proportional(9.5),
+        if selected {
+            tokens.text_strong
+        } else {
+            tokens.text_mid
+        },
+    );
+
+    response
+}
+
 /// Sleek studio top-bar tab pill button (avoids bright default egui selection blue).
 pub fn top_tab_pill(ui: &mut Ui, label: &str, active: bool, tokens: ThemeTokens) -> Response {
     let font = FontId::proportional(12.0);
@@ -106,18 +339,14 @@ pub fn top_tab_pill(ui: &mut Ui, label: &str, active: bool, tokens: ThemeTokens)
     let painter = ui.painter_at(rect);
 
     let bg = if active {
-        if tokens.dark {
-            Color32::from_rgb(0x18, 0x20, 0x26)
-        } else {
-            Color32::from_rgb(0xff, 0xff, 0xff)
-        }
+        blend(tokens.bg_strip, tokens.accent_mint, 0.14)
     } else if response.hovered() {
         blend(tokens.bg_topbar, tokens.text_strong, 0.06)
     } else {
         Color32::TRANSPARENT
     };
     let border = if active {
-        rgba([0x2e, 0xe6, 0xa6], if tokens.dark { 115 } else { 170 })
+        tokens.accent_mint.linear_multiply(if tokens.dark { 0.62 } else { 0.80 })
     } else if response.hovered() {
         tokens.border
     } else {
@@ -176,7 +405,7 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
     let (rect, response) = ui.allocate_exact_size(Vec2::new(24.0, 22.0), Sense::click());
     let painter = ui.painter_at(rect);
 
-    let cyan = Color32::from_rgb(0x22, 0xd3, 0xee);
+    let cyan = tokens.accent_secondary;
     let bg = if active {
         if response.hovered() {
             blend(cyan, Color32::WHITE, 0.14)
@@ -203,7 +432,6 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
         StrokeKind::Inside,
     );
 
-    // Draw clean stylized S-routing curve icon
     let cx = rect.center().x;
     let cy = rect.center().y;
     let pts = vec![
@@ -222,7 +450,13 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
 }
 
 /// Dark inset `EQ` button with mini bar-chart icon on virtual bus strips (matches reference STATS pill).
-pub fn eq_stats_button(ui: &mut Ui, width: f32, active: bool, accent: [u8; 3], tokens: ThemeTokens) -> Response {
+pub fn eq_stats_button(
+    ui: &mut Ui,
+    width: f32,
+    active: bool,
+    accent: [u8; 3],
+    tokens: ThemeTokens,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(52.0), 22.0), Sense::click());
     let painter = ui.painter_at(rect);
 
@@ -298,7 +532,8 @@ pub fn studio_fader(
     tokens: ThemeTokens,
 ) -> bool {
     let width = avail_w.max(66.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height.max(96.0)), Sense::click_and_drag());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, height.max(96.0)), Sense::click_and_drag());
     let _id = ui.make_persistent_id(id_source);
 
     let mut changed = false;
@@ -329,7 +564,6 @@ pub fn studio_fader(
     }
 
     let painter = ui.painter_at(rect);
-    // Keep fader rail centered cleanly inside the strip with room for right-hand dB labels
     let track_x = (rect.center().x - if show_corner_peak { 10.0 } else { 12.0 }).round();
     let track_w = 3.2_f32;
     let track_rect = Rect::from_min_max(
@@ -338,10 +572,10 @@ pub fn studio_fader(
     );
 
     let track_bg = match accent {
-        Some(a) => rgba(a, if tokens.dark { 78 } else { 105 }),
+        Some(a) => rgba(a, if tokens.dark { 82 } else { 110 }),
         None => {
             if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 42)
+                Color32::from_rgba_unmultiplied(255, 255, 255, 44)
             } else {
                 Color32::from_rgba_unmultiplied(15, 23, 42, 48)
             }
@@ -349,7 +583,6 @@ pub fn studio_fader(
     };
     painter.rect_filled(track_rect, CornerRadius::same(2), track_bg);
 
-    // Live audio peak meter fill
     let peak_db = gain_to_db(peak_linear);
     if peak_linear > 0.0004 {
         let peak_norm = db_to_norm(peak_db);
@@ -368,7 +601,6 @@ pub fn studio_fader(
         painter.rect_filled(fill_rect, CornerRadius::same(2), fill_color);
     }
 
-    // dB scale ticks and labels
     let ticks: [(f32, &str); 7] = [
         (12.0, "+12"),
         (6.0, "+6"),
@@ -417,7 +649,6 @@ pub fn studio_fader(
         );
     }
 
-    // Crisp vertical pill fader thumb
     let norm = db_to_norm(*gain_db);
     let knob_y = track_bottom - norm * track_h;
     let knob_rect = Rect::from_center_size(Pos2::new(track_x, knob_y), Vec2::new(7.5, 21.0));
@@ -454,14 +685,14 @@ pub fn send_pill_button(
             accent
         }
     } else if response.hovered() {
-        blend(tokens.bg_inset, accent, 0.20)
+        blend(tokens.bg_inset, accent, 0.22)
     } else {
-        blend(tokens.bg_inset, accent, 0.06)
+        blend(tokens.bg_inset, accent, 0.07)
     };
     let border_col = if active {
         accent
     } else {
-        rgba(color_rgb, if tokens.dark { 92 } else { 135 })
+        rgba(color_rgb, if tokens.dark { 96 } else { 138 })
     };
     let text_col = if active {
         Color32::from_rgb(0x06, 0x09, 0x0c)
@@ -504,7 +735,8 @@ pub fn pill_action_button(
     active_fg: Color32,
     tokens: ThemeTokens,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(24.0), height), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width.max(24.0), height), Sense::click());
     let painter = ui.painter_at(rect);
 
     let bg = if active {
@@ -518,11 +750,7 @@ pub fn pill_action_button(
     } else {
         tokens.bg_inset
     };
-    let border = if active {
-        active_bg
-    } else {
-        tokens.border
-    };
+    let border = if active { active_bg } else { tokens.border };
     let fg = if active { active_fg } else { tokens.text_weak };
 
     let rad = (height * 0.5) as u8;
@@ -553,15 +781,15 @@ pub fn bottom_eq_pill(ui: &mut Ui, tokens: ThemeTokens) -> Response {
 
     let purple = Color32::from_rgb(0xa7, 0x8b, 0xfa);
     let bg = if response.hovered() {
-        Color32::from_rgba_unmultiplied(139, 92, 246, 46)
+        Color32::from_rgba_unmultiplied(139, 92, 246, 48)
     } else {
-        Color32::from_rgba_unmultiplied(139, 92, 246, 22)
+        Color32::from_rgba_unmultiplied(139, 92, 246, 24)
     };
     let border = Color32::from_rgba_unmultiplied(
         139,
         92,
         246,
-        if response.hovered() { 185 } else { 100 },
+        if response.hovered() { 190 } else { 105 },
     );
     let fg = if tokens.dark {
         blend(tokens.text_strong, purple, 0.65)
@@ -643,7 +871,7 @@ fn stepper_btn(ui: &mut Ui, glyph: &str, enabled: bool, tokens: ThemeTokens) -> 
     let painter = ui.painter_at(rect);
 
     let bg = if enabled && response.hovered() {
-        blend(tokens.bg_strip, tokens.text_strong, 0.12)
+        blend(tokens.bg_strip, tokens.text_strong, 0.14)
     } else {
         tokens.bg_strip
     };
@@ -675,7 +903,7 @@ fn stepper_btn(ui: &mut Ui, glyph: &str, enabled: bool, tokens: ThemeTokens) -> 
     response
 }
 
-/// Interactive Parametric EQ graph + band controls. Returns true if any band changed.
+/// Interactive Parametric EQ graph + compact vertical band cards that NEVER overflow the window.
 pub fn eq_editor_ui(
     ui: &mut Ui,
     bands: &mut [EqBand],
@@ -703,9 +931,9 @@ pub fn eq_editor_ui(
 
     ui.add_space(6.0);
 
-    // Frequency response canvas (log 20 Hz .. 20 kHz, -12 .. +12 dB)
-    let plot_w = ui.available_width().max(320.0);
-    let plot_h = 190.0;
+    // Frequency response canvas strictly bounded to available modal width
+    let plot_w = ui.available_width().clamp(280.0, 760.0);
+    let plot_h = 176.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(plot_w, plot_h), Sense::drag());
     let painter = ui.painter_at(rect);
 
@@ -737,12 +965,18 @@ pub fn eq_editor_ui(
     };
 
     // Grid lines
-    let grid_col = tokens.border;
+    let grid_col = tokens.border_soft;
     for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
         let y = db_to_y(db);
         painter.line_segment(
-            [Pos2::new(rect.left() + 34.0, y), Pos2::new(rect.right() - 14.0, y)],
-            Stroke::new(if db == 0.0 { 1.3_f32 } else { 0.8_f32 }, grid_col),
+            [
+                Pos2::new(rect.left() + 34.0, y),
+                Pos2::new(rect.right() - 14.0, y),
+            ],
+            Stroke::new(
+                if db == 0.0 { 1.3_f32 } else { 0.8_f32 },
+                if db == 0.0 { tokens.border } else { grid_col },
+            ),
         );
         painter.text(
             Pos2::new(rect.left() + 28.0, y),
@@ -766,7 +1000,10 @@ pub fn eq_editor_ui(
     ] {
         let x = freq_to_x(f);
         painter.line_segment(
-            [Pos2::new(x, rect.top() + 14.0), Pos2::new(x, rect.bottom() - 18.0)],
+            [
+                Pos2::new(x, rect.top() + 14.0),
+                Pos2::new(x, rect.bottom() - 18.0),
+            ],
             Stroke::new(0.8_f32, grid_col),
         );
         painter.text(
@@ -778,8 +1015,8 @@ pub fn eq_editor_ui(
         );
     }
 
-    // Combined frequency response curve
-    let steps = 96;
+    // Combined frequency response curve + translucent gradient fill relative to 0 dB line
+    let steps = 88;
     let mut pts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
@@ -796,6 +1033,23 @@ pub fn eq_editor_ui(
     } else {
         tokens.text_weak
     };
+
+    if *enabled && pts.len() >= 2 {
+        let y0 = db_to_y(0.0);
+        let top_fill = curve_col.linear_multiply(0.24);
+        let bot_fill = curve_col.linear_multiply(0.02);
+        let mut mesh = egui::Mesh::default();
+        for w in pts.windows(2) {
+            let i0 = mesh.colored_vertex(w[0], top_fill);
+            let i1 = mesh.colored_vertex(w[1], top_fill);
+            let i2 = mesh.colored_vertex(Pos2::new(w[0].x, y0), bot_fill);
+            let i3 = mesh.colored_vertex(Pos2::new(w[1].x, y0), bot_fill);
+            mesh.add_triangle(i0, i1, i2);
+            mesh.add_triangle(i1, i3, i2);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+
     painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, curve_col)));
 
     // Drag / scroll interaction on nearest band node
@@ -836,7 +1090,12 @@ pub fn eq_editor_ui(
                 if let Some((idx, _)) = bands
                     .iter()
                     .enumerate()
-                    .map(|(i, b)| (i, Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db)).distance(pos)))
+                    .map(|(i, b)| {
+                        (
+                            i,
+                            Pos2::new(freq_to_x(b.freq_hz), db_to_y(b.gain_db)).distance(pos),
+                        )
+                    })
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                 {
                     if let Some(b) = bands.get_mut(idx) {
@@ -848,7 +1107,6 @@ pub fn eq_editor_ui(
         }
     }
 
-    // Paint band handles
     let band_colors: [Color32; 6] = [
         Color32::from_rgb(0x22, 0xd3, 0xee),
         Color32::from_rgb(0x2e, 0xe6, 0xa6),
@@ -871,65 +1129,118 @@ pub fn eq_editor_ui(
         );
     }
 
-    ui.add_space(8.0);
+    ui.add_space(10.0);
 
-    // Compact horizontal band cards
-    ui.horizontal_wrapped(|ui| {
-        for (idx, b) in bands.iter_mut().enumerate() {
-            egui::Frame::new()
-                .fill(tokens.bg_strip)
-                .stroke(Stroke::new(1.0_f32, tokens.border))
-                .corner_radius(CornerRadius::same(7))
-                .inner_margin(Margin::same(7))
-                .show(ui, |ui| {
-                    ui.set_width(118.0);
-                    ui.horizontal(|ui| {
-                        if ui.checkbox(&mut b.enabled, format!("B{}", idx + 1)).changed() {
-                            changed = true;
-                        }
-                        egui::ComboBox::from_id_salt(("band_kind", idx))
-                            .width(72.0)
-                            .selected_text(b.kind.label())
-                            .show_ui(ui, |ui| {
-                                for k in FilterKind::ALL {
-                                    if ui.selectable_value(&mut b.kind, k, k.label()).changed() {
+    // Compact vertical band cards — ALWAYS top_down inside each card so nothing stretches sideways!
+    let band_count = bands.len().max(1);
+    let cols = if plot_w >= 640.0 {
+        band_count.min(5)
+    } else if plot_w >= 410.0 {
+        3
+    } else {
+        2
+    };
+    let gap = 6.0;
+    let card_outer_w = ((plot_w - gap * (cols as f32 - 1.0)) / cols as f32).clamp(112.0, 180.0);
+    let card_inner_w = card_outer_w - 14.0;
+
+    egui::Grid::new("eq_band_cards_grid")
+        .spacing(Vec2::new(gap, gap))
+        .show(ui, |ui| {
+            for (idx, b) in bands.iter_mut().enumerate() {
+                let bcol = band_colors[idx % band_colors.len()];
+                egui::Frame::new()
+                    .fill(tokens.bg_strip)
+                    .stroke(Stroke::new(1.0_f32, tokens.border_soft))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(7, 7))
+                    .show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_inner_w, 106.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+
+                                // Top row: colored dot + B1 checkbox
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    let (dot_r, _) = ui.allocate_exact_size(
+                                        Vec2::new(8.0, 8.0),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().circle_filled(dot_r.center(), 3.5, bcol);
+                                    if ui
+                                        .checkbox(&mut b.enabled, format!("B{}", idx + 1))
+                                        .changed()
+                                    {
                                         changed = true;
                                     }
+                                });
+
+                                // Filter type selector
+                                egui::ComboBox::from_id_salt(("band_kind", idx))
+                                    .width(card_inner_w)
+                                    .selected_text(
+                                        egui::RichText::new(b.kind.label()).size(9.5),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        for k in FilterKind::ALL {
+                                            if ui
+                                                .selectable_value(&mut b.kind, k, k.label())
+                                                .changed()
+                                            {
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+
+                                // Compact stacked sliders with explicit labels
+                                ui.spacing_mut().slider_width = (card_inner_w - 58.0).max(40.0);
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut b.freq_hz, 20.0..=20_000.0)
+                                            .logarithmic(true)
+                                            .suffix(" Hz")
+                                            .max_decimals(0),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
                                 }
-                            });
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut b.gain_db, -12.0..=12.0)
+                                            .suffix(" dB")
+                                            .max_decimals(1),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut b.q, 0.2..=10.0)
+                                            .prefix("Q ")
+                                            .max_decimals(2),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                            },
+                        );
                     });
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut b.freq_hz, 20.0..=20_000.0)
-                                .logarithmic(true)
-                                .text("Hz")
-                                .max_decimals(0),
-                        )
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                    if ui
-                        .add(egui::Slider::new(&mut b.gain_db, -12.0..=12.0).text("dB").max_decimals(1))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                    if ui
-                        .add(egui::Slider::new(&mut b.q, 0.2..=10.0).text("Q").max_decimals(2))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
-        }
-    });
+
+                if (idx + 1) % cols == 0 {
+                    ui.end_row();
+                }
+            }
+        });
 
     changed
 }
 
 /// Draggable vertical divider bar between console sections (INPUTS | HARDWARE | BUSES).
-/// Returns `(drag_delta_x_if_dragged, double_clicked_to_reset)`.
 pub fn section_divider_handle(
     ui: &mut Ui,
     height: f32,

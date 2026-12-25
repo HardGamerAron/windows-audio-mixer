@@ -1,4 +1,4 @@
-use crate::model::{Language, MeterDecay};
+use crate::model::{Language, MeterDecay, Skin};
 
 pub struct Strings {
     pub tab_mixer: &'static str,
@@ -75,6 +75,14 @@ pub struct Strings {
     pub cancel: &'static str,
     pub delete: &'static str,
     pub src_unit: &'static str,
+    pub skin: &'static str,
+    pub skin_studio_glass: &'static str,
+    pub skin_obsidian: &'static str,
+    pub skin_aurora_glass: &'static str,
+    pub skin_midnight_violet: &'static str,
+    pub skin_daylight_glass: &'static str,
+    pub glass_opacity: &'static str,
+    pub ambient_backdrop: &'static str,
 }
 
 impl Strings {
@@ -93,6 +101,16 @@ impl Strings {
             MeterDecay::Fast => self.decay_fast,
             MeterDecay::Balanced => self.decay_balanced,
             MeterDecay::Smooth => self.decay_smooth,
+        }
+    }
+
+    pub fn skin_label(&self, s: Skin) -> &'static str {
+        match s {
+            Skin::StudioGlass => self.skin_studio_glass,
+            Skin::Obsidian => self.skin_obsidian,
+            Skin::AuroraGlass => self.skin_aurora_glass,
+            Skin::MidnightViolet => self.skin_midnight_violet,
+            Skin::DaylightGlass => self.skin_daylight_glass,
         }
     }
 }
@@ -172,6 +190,14 @@ static EN: Strings = Strings {
     cancel: "Cancel",
     delete: "Delete",
     src_unit: "SRC",
+    skin: "Skin",
+    skin_studio_glass: "Studio Glass",
+    skin_obsidian: "Obsidian Flat",
+    skin_aurora_glass: "Aurora Glass",
+    skin_midnight_violet: "Midnight Violet",
+    skin_daylight_glass: "Daylight Glass",
+    glass_opacity: "Glass frost opacity",
+    ambient_backdrop: "Ambient blurred backdrop glow",
 };
 
 static HU: Strings = Strings {
@@ -249,6 +275,14 @@ static HU: Strings = Strings {
     cancel: "Mégse",
     delete: "Törlés",
     src_unit: "SRC",
+    skin: "Skin / Téma",
+    skin_studio_glass: "Stúdió Üveg",
+    skin_obsidian: "Obszidián Lapos",
+    skin_aurora_glass: "Aurora Üveg",
+    skin_midnight_violet: "Éjkék Ibolya",
+    skin_daylight_glass: "Nappali Üveg",
+    glass_opacity: "Üveg áttetszőség",
+    ambient_backdrop: "Elmosott háttérfény",
 };
 
 static DE: Strings = Strings {
@@ -326,6 +360,14 @@ static DE: Strings = Strings {
     cancel: "Abbrechen",
     delete: "Löschen",
     src_unit: "SRC",
+    skin: "Skin",
+    skin_studio_glass: "Studio Glas",
+    skin_obsidian: "Obsidian Flach",
+    skin_aurora_glass: "Aurora Glas",
+    skin_midnight_violet: "Mitternacht Violett",
+    skin_daylight_glass: "Tageslicht Glas",
+    glass_opacity: "Glas-Deckkraft",
+    ambient_backdrop: "Weicher Hintergrund-Glow",
 };
 
 static ES: Strings = Strings {
@@ -403,6 +445,14 @@ static ES: Strings = Strings {
     cancel: "Cancelar",
     delete: "Eliminar",
     src_unit: "SRC",
+    skin: "Apariencia (Skin)",
+    skin_studio_glass: "Cristal Estudio",
+    skin_obsidian: "Obsidiana Plano",
+    skin_aurora_glass: "Cristal Aurora",
+    skin_midnight_violet: "Violeta Medianoche",
+    skin_daylight_glass: "Cristal Día",
+    glass_opacity: "Opacidad del cristal",
+    ambient_backdrop: "Resplandor ambiental difuminado",
 };
 
 static FR: Strings = Strings {
@@ -480,4 +530,12 @@ static FR: Strings = Strings {
     cancel: "Annuler",
     delete: "Supprimer",
     src_unit: "SRC",
+    skin: "Apparence (Skin)",
+    skin_studio_glass: "Verre Studio",
+    skin_obsidian: "Obsidienne Mat",
+    skin_aurora_glass: "Verre Aurore",
+    skin_midnight_violet: "Violet Minuit",
+    skin_daylight_glass: "Verre Jour",
+    glass_opacity: "Opacité du verre",
+    ambient_backdrop: "Halo flouté d'arrière-plan",
 };

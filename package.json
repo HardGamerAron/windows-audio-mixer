@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node preview.mjs",
     "start": "node preview.mjs",
-    "build": "node -e \"import('node:fs').then(fs => { const req = ['Cargo.toml','src/main.rs','src/app.rs','src/audio.rs','src/dsp.rs','src/i18n.rs','src/model.rs','src/ui_widgets.rs']; for (const f of req) { if (!fs.existsSync(f)) throw new Error('Missing ' + f); } console.log('Pure Rust crate layout verified.'); })\"",
-    "lint": "node -e \"import('node:fs').then(fs => { const req = ['Cargo.toml','src/main.rs','src/app.rs','src/audio.rs','src/dsp.rs','src/i18n.rs','src/model.rs','src/ui_widgets.rs']; for (const f of req) { const s = fs.readFileSync(f, 'utf8'); if (!s.trim()) throw new Error('Empty ' + f); } console.log('Rust source sanity check passed.'); })\""
+    "build": "node -e \"import('node:fs').then(fs => { const req = ['Cargo.toml','src/main.rs','src/app.rs','src/audio.rs','src/dsp.rs','src/dsp_ui.rs','src/fx.rs','src/nodes.rs','src/i18n.rs','src/model.rs','src/settings_ui.rs','src/ui_widgets.rs']; for (const f of req) { if (!fs.existsSync(f)) throw new Error('Missing ' + f); } console.log('Pure Rust Windows crate layout verified.'); })\"",
+    "lint": "node -e \"import('node:fs').then(fs => { const req = ['Cargo.toml','src/main.rs','src/app.rs','src/audio.rs','src/dsp.rs','src/dsp_ui.rs','src/fx.rs','src/nodes.rs','src/i18n.rs','src/model.rs','src/settings_ui.rs','src/ui_widgets.rs']; for (const f of req) { const s = fs.readFileSync(f, 'utf8'); if (!s.trim()) throw new Error('Empty ' + f); } console.log('Rust source sanity check passed.'); })\""
   }
 }

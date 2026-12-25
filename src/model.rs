@@ -1015,11 +1015,19 @@ pub fn norm_to_db(norm: f32) -> f32 {
 }
 
 pub fn config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|mut p| {
-        p.push("WindowsAudioMixer");
-        p.push("native-config.json");
-        p
-    })
+    let mut p = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE").map(|home| {
+                let mut h = PathBuf::from(home);
+                h.push("AppData");
+                h.push("Roaming");
+                h
+            })
+        })?;
+    p.push("WindowsAudioMixer");
+    p.push("native-config.json");
+    Some(p)
 }
 
 pub fn load_config() -> AppConfig {

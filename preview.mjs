@@ -25,7 +25,7 @@ const HTML = `<!doctype html>
       padding: 24px;
       background: #0b0d10;
       color: #f4f6fa;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Segoe UI", Tahoma, sans-serif;
     }
     .card {
       width: min(720px, 100%);

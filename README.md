@@ -1,8 +1,8 @@
 # Windows Audio Mixer (Rust)
 
-Low-memory native studio audio mixer built in pure Rust with **`eframe`/`egui`** (hardware-accelerated native UI) and **`cpal`** (WASAPI on Windows, CoreAudio on macOS, ALSA on Linux). No WebView2, Chromium, Electron, or Node.js runtime required—typical RAM usage is ~15–35 MB.
+Low-memory native Windows studio audio mixer built in pure Rust with **`eframe`/`egui`** (hardware-accelerated native UI) and **`cpal`** (Windows WASAPI). No WebView2, Chromium, Electron, or Node.js runtime required—typical RAM usage is ~15–35 MB.
 
-> **Build Note:** This environment does not include `rustc`/`cargo`, so build and run the executable locally on Windows using the steps below or via the included GitHub Actions workflow.
+> **Build Note:** Build and run the executable natively on Windows using the steps below or via the included **Build Windows Executable** GitHub Actions workflow.
 
 ## Features
 - **3-Column Studio Console:** `INPUTS` | `HARDWARE` | `BUSES` with `- [count] +` steppers on every section and clean spacing even when sections are empty.
@@ -10,8 +10,8 @@ Low-memory native studio audio mixer built in pure Rust with **`eframe`/`egui`**
 - **Live Routing & Solo:** Color-coded **HW** and **BUS** send pills, per-channel `M` (Mute), `S` (Solo gating), `FX` toggle, and live `N SRC` source counters.
 - **DSP Node Chains:** Every input and bus has a `DSP` window with an ordered, searchable set of effects (dynamics, EQ and filters, pitch, modulation, reverb, lo-fi, vocal, synthesis).
 - **Mute Indicator:** Muted strips get a soft red glow.
-- **Dark & Light Themes:** Instant Dark/Light theme toggle and automatic settings persistence at `%APPDATA%\WindowsAudioMixer\native-config.json`.
-- **Clean Device Support:** Handles `F32`, `I16`, and `U16` audio formats, plus built-in **Silent Virtual Input** and **Test Signal (220 Hz)** sources.
+- **Themes, Presets & Windows Integration:** Instant Dark/Light/Glass skins, UI presets, Windows startup registry toggle, VST2/VST3 import & folder scanning, compact tray dock, and automatic settings persistence at `%APPDATA%\WindowsAudioMixer\native-config.json`.
+- **Clean Device Support:** Handles `F32`, `I16`, and `U16` WASAPI audio formats, plus built-in **Silent Virtual Input** and **Test Signal (220 Hz)** sources.
 
 ## Build & Run on Windows
 1. Install Rust via [rustup.rs](https://rustup.rs/) (MSVC toolchain + Visual Studio Build Tools C++ workload).
@@ -29,10 +29,14 @@ Run the **Build Windows Executable** workflow manually in GitHub Actions (or pus
 
 ## Project Structure
 - `Cargo.toml` — Crate configuration and size/performance release profile
-- `src/main.rs` — Window entry point (`windows_subsystem = "windows"` on release builds)
-- `src/app.rs` — 3-column studio console UI, resizable columns/dividers, FX/EQ windows, and Settings
-- `src/ui_widgets.rs` — Custom `egui` faders, send pills, M/S/FX buttons, interactive EQ curve, and resize handles
-- `src/audio.rs` — Real-time `cpal` audio engine and lock-free meter bank
-- `src/dsp.rs` — RBJ biquad EQ filters, noise gate/compressor, soft limiter, and bounded SPSC stereo ring buffers
-- `src/model.rs` — Data model, routing helpers, color palettes, dB math, and JSON config persistence
+- `src/main.rs` — Windows native entry point (`windows_subsystem = "windows"` on release builds)
+- `src/app.rs` — 3-column studio console UI, custom titlebar, tray dock, hotkeys, and EQ/DSP windows
+- `src/settings_ui.rs` — Studio Settings view (General/UI/Hotkeys, VST2/VST3 import, Update Checker, License)
+- `src/dsp_ui.rs` — Interactive DSP rack and parametric EQ editor UI
+- `src/ui_widgets.rs` — Custom `egui` faders, switches, pills, and resize handles
+- `src/audio.rs` — Real-time Windows WASAPI `cpal` audio engine and lock-free meter bank
+- `src/dsp.rs` — RBJ biquad EQ filters, soft limiter, and bounded SPSC stereo ring buffers
+- `src/fx.rs` / `src/nodes.rs` — Real-time DSP node catalogue and audio processors
+- `src/model.rs` — Data model, routing helpers, skin palettes, dB math, and JSON config persistence
+- `src/i18n.rs` — Multi-language UI strings
 - `assets/` — Application icons (`icon.ico`, `icon.png`)

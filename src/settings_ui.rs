@@ -1207,7 +1207,7 @@ fn draw_hotkeys_card(
                 } = ev
                 {
                     let mut parts: Vec<String> = Vec::new();
-                    if modifiers.ctrl || modifiers.command {
+                    if modifiers.ctrl {
                         parts.push("Ctrl".to_string());
                     }
                     if modifiers.alt {
@@ -2308,9 +2308,7 @@ fn collect_vst_in_dir(dir: &Path, depth: usize, out: &mut Vec<String>) {
 }
 
 fn pick_vst_files_native() -> Vec<String> {
-    #[cfg(target_os = "windows")]
-    {
-        let script = r#"
+    let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
 $dlg.Filter = 'Audio Plugins (*.vst3;*.dll)|*.vst3;*.dll|All files (*.*)|*.*'
@@ -2319,58 +2317,41 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     $dlg.FileNames | ForEach-Object { Write-Output $_ }
 }
 "#;
-        if let Ok(out) = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", script])
-            .output()
-        {
-            if out.status.success() {
-                return String::from_utf8_lossy(&out.stdout)
-                    .lines()
-                    .map(|l| l.trim().to_string())
-                    .filter(|l| !l.is_empty())
-                    .collect();
-            }
+    if let Ok(out) = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .output()
+    {
+        if out.status.success() {
+            return String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
         }
     }
     Vec::new()
 }
 
 fn sync_os_startup(enabled: bool) {
-    #[cfg(target_os = "windows")]
-    {
-        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-        if enabled {
-            if let Ok(exe) = std::env::current_exe() {
-                let val = format!("\"{}\"", exe.display());
-                let _ = std::process::Command::new("reg")
-                    .args(["add", key, "/v", "WindowsAudioMixer", "/t", "REG_SZ", "/d", &val, "/f"])
-                    .output();
-            }
-        } else {
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    if enabled {
+        if let Ok(exe) = std::env::current_exe() {
+            let val = format!("\"{}\"", exe.display());
             let _ = std::process::Command::new("reg")
-                .args(["delete", key, "/v", "WindowsAudioMixer", "/f"])
+                .args(["add", key, "/v", "WindowsAudioMixer", "/t", "REG_SZ", "/d", &val, "/f"])
                 .output();
         }
+    } else {
+        let _ = std::process::Command::new("reg")
+            .args(["delete", key, "/v", "WindowsAudioMixer", "/f"])
+            .output();
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = enabled;
 }
 
 fn open_external_url(url: &str) {
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(url).spawn();
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
-    }
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
 }
 
 fn format_utc_now() -> String {
@@ -2401,7 +2382,6 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
     let url = format!("https://api.github.com/repos/{REPO_SLUG}/releases");
     let checked_at = format_utc_now();
 
-    #[cfg(target_os = "windows")]
     let raw_out = std::process::Command::new("powershell")
         .args([
             "-NoProfile",
@@ -2410,11 +2390,6 @@ fn fetch_github_release(include_prerelease: bool) -> UpdateCheckResult {
                 "Invoke-RestMethod -Headers @{{'User-Agent'='WindowsAudioMixer'}} -Uri '{url}' | ConvertTo-Json -Depth 4"
             ),
         ])
-        .output();
-
-    #[cfg(not(target_os = "windows"))]
-    let raw_out = std::process::Command::new("curl")
-        .args(["-fsSL", "-H", "User-Agent: WindowsAudioMixer", &url])
         .output();
 
     let Ok(out) = raw_out else {

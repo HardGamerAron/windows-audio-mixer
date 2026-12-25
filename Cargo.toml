@@ -10,6 +10,7 @@ cpal = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
+nnnoiseless = { version = "0.5", default-features = false }
 
 [profile.release]
 # Optimize for minimal RAM footprint, small binary size, and smooth real-time audio

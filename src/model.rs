@@ -1,3 +1,4 @@
+use crate::nodes::{DspNode, NodeKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -239,7 +240,10 @@ pub struct InputChannel {
     pub solo: bool,
     pub use_fx: bool,
     pub output_ids: Vec<String>,
+    /// Settings from older versions; only read once to build `dsp`.
     pub fx: InputFx,
+    #[serde(default)]
+    pub dsp: Vec<DspNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -252,6 +256,8 @@ pub struct OutputBus {
     pub mute: bool,
     pub eq_enabled: bool,
     pub eq_bands: Vec<EqBand>,
+    #[serde(default)]
+    pub dsp: Vec<DspNode>,
 }
 
 fn default_input_strip_width() -> f32 {
@@ -319,6 +325,11 @@ pub struct AppConfig {
     pub glass_opacity: f32,
     #[serde(default = "default_true")]
     pub ambient_backdrop: bool,
+    /// Skin the theme button returns to when switching back to dark.
+    #[serde(default)]
+    pub last_dark_skin: Skin,
+    #[serde(default)]
+    pub dsp_migrated: bool,
 }
 
 impl Default for AppConfig {
@@ -335,6 +346,7 @@ impl Default for AppConfig {
                     use_fx: true,
                     output_ids: vec!["hw-1".to_string(), "bus-1".to_string()],
                     fx: InputFx::default(),
+                    dsp: Vec::new(),
                 },
                 InputChannel {
                     id: "in-2".to_string(),
@@ -350,6 +362,7 @@ impl Default for AppConfig {
                         "bus-2".to_string(),
                     ],
                     fx: InputFx::default(),
+                    dsp: Vec::new(),
                 },
                 InputChannel {
                     id: "in-3".to_string(),
@@ -365,6 +378,7 @@ impl Default for AppConfig {
                         "bus-4".to_string(),
                     ],
                     fx: InputFx::default(),
+                    dsp: Vec::new(),
                 },
             ],
             outputs: vec![
@@ -377,6 +391,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: false,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
                 OutputBus {
                     id: "hw-2".to_string(),
@@ -387,6 +402,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: false,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
                 OutputBus {
                     id: "bus-1".to_string(),
@@ -397,6 +413,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: true,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
                 OutputBus {
                     id: "bus-2".to_string(),
@@ -407,6 +424,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: true,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
                 OutputBus {
                     id: "bus-3".to_string(),
@@ -417,6 +435,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: true,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
                 OutputBus {
                     id: "bus-4".to_string(),
@@ -427,6 +446,7 @@ impl Default for AppConfig {
                     mute: false,
                     eq_enabled: true,
                     eq_bands: default_eq_bands(),
+                    dsp: Vec::new(),
                 },
             ],
             dark_mode: true,
@@ -452,6 +472,8 @@ impl Default for AppConfig {
             skin: Skin::StudioGlass,
             glass_opacity: default_glass_opacity(),
             ambient_backdrop: true,
+            last_dark_skin: Skin::StudioGlass,
+            dsp_migrated: true,
         }
     }
 }
@@ -461,6 +483,52 @@ impl AppConfig {
         let id = self.next_id;
         self.next_id += 1;
         format!("{prefix}-{id}")
+    }
+
+    /// Turns the old fixed Gate / Compressor / EQ settings into nodes, keeping the sound the same.
+    pub fn migrate_dsp(&mut self) {
+        if self.dsp_migrated {
+            return;
+        }
+        self.dsp_migrated = true;
+        let audible = |bands: &[EqBand]| {
+            bands.iter().any(|b| {
+                b.enabled
+                    && (b.gain_db.abs() > 0.05
+                        || matches!(b.kind, FilterKind::LowPass | FilterKind::HighPass | FilterKind::Notch))
+            })
+        };
+        let mut next = self.next_id;
+        let mut node = |kind, params: Option<Vec<f32>>, bands: Option<Vec<EqBand>>| {
+            let mut n = DspNode::new(next, kind);
+            next += 1;
+            if let Some(p) = params {
+                n.params = p;
+            }
+            if let Some(b) = bands {
+                n.eq_bands = b;
+            }
+            n
+        };
+        for ch in &mut self.inputs {
+            let fx = &ch.fx;
+            if fx.gate_enabled {
+                ch.dsp.push(node(NodeKind::Gate, Some(vec![fx.gate_threshold_db, 120.0]), None));
+            }
+            if fx.comp_enabled {
+                let p = vec![fx.comp_threshold_db, fx.comp_ratio, fx.comp_makeup_db];
+                ch.dsp.push(node(NodeKind::Compressor, Some(p), None));
+            }
+            if fx.eq_enabled && audible(&fx.eq_bands) {
+                ch.dsp.push(node(NodeKind::Eq, None, Some(fx.eq_bands.clone())));
+            }
+        }
+        for bus in &mut self.outputs {
+            if bus.eq_enabled && audible(&bus.eq_bands) {
+                bus.dsp.push(node(NodeKind::Eq, None, Some(bus.eq_bands.clone())));
+            }
+        }
+        self.next_id = next;
     }
 
     pub fn hardware_indices(&self) -> Vec<usize> {
@@ -585,6 +653,10 @@ pub fn load_config() -> AppConfig {
     fs::read_to_string(path)
         .ok()
         .and_then(|raw| serde_json::from_str::<AppConfig>(&raw).ok())
+        .map(|mut cfg| {
+            cfg.migrate_dsp();
+            cfg
+        })
         .unwrap_or_default()
 }
 
@@ -597,5 +669,36 @@ pub fn save_config(cfg: &AppConfig) {
     }
     if let Ok(json) = serde_json::to_string_pretty(cfg) {
         let _ = fs::write(path, json);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_config_keeps_its_effects() {
+        let mut old = AppConfig::default();
+        old.inputs[0].fx.gate_enabled = true;
+        old.inputs[0].fx.comp_enabled = true;
+        old.inputs[0].fx.eq_bands[2].gain_db = 4.0;
+        // Strip everything an older version would not have written.
+        let mut json = serde_json::to_value(&old).unwrap();
+        let root = json.as_object_mut().unwrap();
+        root.remove("dsp_migrated");
+        root.remove("last_dark_skin");
+        for key in ["inputs", "outputs"] {
+            for ch in root[key].as_array_mut().unwrap() {
+                ch.as_object_mut().unwrap().remove("dsp");
+            }
+        }
+
+        let mut cfg: AppConfig = serde_json::from_value(json).unwrap();
+        cfg.migrate_dsp();
+        let kinds: Vec<_> = cfg.inputs[0].dsp.iter().map(|n| n.kind).collect();
+        assert_eq!(kinds, [NodeKind::Gate, NodeKind::Compressor, NodeKind::Eq]);
+        assert!(cfg.inputs[1].dsp.is_empty(), "a flat EQ should not become a node");
+        cfg.migrate_dsp();
+        assert_eq!(cfg.inputs[0].dsp.len(), 3);
     }
 }

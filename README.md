@@ -8,8 +8,8 @@ Low-memory native studio audio mixer built in pure Rust with **`eframe`/`egui`**
 - **3-Column Studio Console:** `INPUTS` | `HARDWARE` | `BUSES` with `- [count] +` steppers on every section and clean spacing even when sections are empty.
 - **Resizable Columns & Dividers:** Drag the right edge of any input, hardware, or bus strip to resize it, or drag the vertical dividers between **INPUTS**, **HARDWARE**, and **BUSES**. Double-click any handle or divider to reset; widths persist automatically.
 - **Live Routing & Solo:** Color-coded **HW** and **BUS** send pills, per-channel `M` (Mute), `S` (Solo gating), `FX` toggle, and live `N SRC` source counters.
-- **Zero-Allocation Real-Time DSP:** Per-input Noise Gate, Compressor (threshold, ratio, makeup), 5-band Parametric EQ (RBJ biquads with interactive draggable response curve and scroll-wheel Q), soft safety limiter, and lock-free peak meters.
-- **Per-Bus EQ:** Open a dedicated parametric EQ editor for any virtual bus directly from its `EQ` button.
+- **DSP Node Chains:** Every input and bus has a `DSP` window with an ordered, searchable set of effects (dynamics, EQ and filters, pitch, modulation, reverb, lo-fi, vocal, synthesis).
+- **Mute Indicator:** Muted strips get a soft red glow.
 - **Dark & Light Themes:** Instant Dark/Light theme toggle and automatic settings persistence at `%APPDATA%\WindowsAudioMixer\native-config.json`.
 - **Clean Device Support:** Handles `F32`, `I16`, and `U16` audio formats, plus built-in **Silent Virtual Input** and **Test Signal (220 Hz)** sources.
 

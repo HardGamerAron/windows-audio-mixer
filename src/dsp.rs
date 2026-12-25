@@ -1,4 +1,4 @@
-use crate::model::{db_to_gain, EqBand, FilterKind};
+use crate::model::{EqBand, FilterKind};
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -164,71 +164,6 @@ pub fn eq_response_db(bands: &[EqBand], freq_hz: f32, sample_rate: f32) -> f32 {
         }
     }
     total.clamp(-18.0, 18.0)
-}
-
-/// Real-time Noise Gate + Compressor with smoothed envelope follower.
-#[derive(Debug, Clone, Default)]
-pub struct Dynamics {
-    env: f32,
-    gate_gain: f32,
-}
-
-impl Dynamics {
-    pub fn new() -> Self {
-        Self {
-            env: 0.0,
-            gate_gain: 1.0,
-        }
-    }
-
-    #[inline]
-    pub fn process_stereo(
-        &mut self,
-        l: f32,
-        r: f32,
-        sample_rate: f32,
-        gate_enabled: bool,
-        gate_thresh_db: f32,
-        comp_enabled: bool,
-        comp_thresh_db: f32,
-        comp_ratio: f32,
-        comp_makeup_db: f32,
-    ) -> (f32, f32) {
-        let peak = l.abs().max(r.abs());
-        let att = (-1.0 / (0.004 * sample_rate.max(8_000.0))).exp();
-        let rel = (-1.0 / (0.085 * sample_rate.max(8_000.0))).exp();
-        if peak > self.env {
-            self.env = att * self.env + (1.0 - att) * peak;
-        } else {
-            self.env = rel * self.env + (1.0 - rel) * peak;
-        }
-
-        let mut gain = 1.0_f32;
-
-        if gate_enabled {
-            let thresh = db_to_gain(gate_thresh_db);
-            let target = if self.env >= thresh { 1.0 } else { 0.0 };
-            let smooth = if target > self.gate_gain { 0.04 } else { 0.002 };
-            self.gate_gain += (target - self.gate_gain) * smooth;
-            gain *= self.gate_gain;
-        } else {
-            self.gate_gain = 1.0;
-        }
-
-        if comp_enabled {
-            let env_db = 20.0 * self.env.max(1e-6).log10();
-            if env_db > comp_thresh_db {
-                let ratio = comp_ratio.max(1.0);
-                let over = env_db - comp_thresh_db;
-                let reduced = over / ratio;
-                let gr_db = reduced - over;
-                gain *= 10.0_f32.powf(gr_db / 20.0);
-            }
-            gain *= 10.0_f32.powf(comp_makeup_db / 20.0);
-        }
-
-        (l * gain, r * gain)
-    }
 }
 
 /// Bounded lock-free SPSC stereo ring buffer (fixed capacity = low predictable RAM).

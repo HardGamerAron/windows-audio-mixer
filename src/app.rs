@@ -1,4 +1,5 @@
 use crate::audio::{DeviceEntry, MeterBank};
+use crate::dsp_ui::{dsp_rack, sidechain_sources, DspUi};
 use crate::i18n::Strings;
 use crate::model::{
     bus_rgb, config_path, default_eq_bands, hardware_rgb, load_config, save_config, AppConfig,
@@ -6,9 +7,8 @@ use crate::model::{
     VIRTUAL_SILENT_ID,
 };
 use crate::ui_widgets::{
-    blend, bottom_eq_pill, build_glass_backdrop_image, empty_section_placeholder, eq_editor_ui,
-    eq_stats_button, fx_patch_button, header_sep_dot, header_telemetry_button,
-    paint_glass_backdrop_texture, paint_glass_sheen, pill_action_button, rgb, rgba,
+    blend, bottom_dsp_pill, build_glass_backdrop_image, empty_section_placeholder, dsp_stats_button, fx_patch_button, header_sep_dot, header_telemetry_button,
+    paint_glass_backdrop_texture, paint_glass_sheen, paint_mute_glow, pill_action_button, rgb, rgba,
     section_divider_handle, section_header_stepper, send_pill_button, settings_gear_button,
     skin_swatch_card, strip_resize_edge, studio_fader, subtle_close_button,
     theme_toggle_icon_button, top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
@@ -35,8 +35,8 @@ enum HeaderPopup {
 
 #[derive(Clone)]
 enum ModalTarget {
-    InputFx(String),
-    BusEq(String),
+    InputDsp(String),
+    BusDsp(String),
 }
 
 #[derive(Clone)]
@@ -58,6 +58,7 @@ pub struct MixerApp {
     smart_idle_flag: Arc<AtomicBool>,
     meter_fps_flag: Arc<AtomicU32>,
     backdrop_cache: Option<(Skin, egui::TextureHandle)>,
+    dsp_ui: DspUi,
 }
 
 impl MixerApp {
@@ -130,6 +131,7 @@ impl MixerApp {
             smart_idle_flag,
             meter_fps_flag,
             backdrop_cache: None,
+            dsp_ui: DspUi::default(),
         }
     }
 
@@ -206,7 +208,7 @@ impl MixerApp {
             .into_iter()
             .map(|idx| {
                 let b = &self.config.outputs[idx];
-                let has_fx = b.eq_enabled
+                let has_fx = !b.dsp.is_empty()
                     || self
                         .config
                         .inputs
@@ -531,13 +533,16 @@ impl MixerApp {
                         };
                         if theme_toggle_icon_button(ui, is_dark, theme_tip, tokens).clicked() {
                             self.config.skin = if is_dark {
+                                self.config.last_dark_skin = self.config.skin;
                                 Skin::DaylightGlass
                             } else {
-                                Skin::StudioGlass
+                                self.config.last_dark_skin
                             };
                             self.config.dark_mode = self.config.skin.is_dark();
                             apply_visuals(ctx, self.config.skin, self.config.glass_opacity);
                             self.mark_layout_dirty();
+                            // Idle sleep may be active, so ask for the repaint explicitly.
+                            ctx.request_repaint();
                         }
 
                         // Empty draggable title-bar spacer filling all remaining space
@@ -876,7 +881,7 @@ impl MixerApp {
             })
             .collect();
 
-        let mut sum_in_w = 0.0_f32;
+        let mut sum_in_w = 6.0_f32; // includes the glow margin
         for ch in &self.config.inputs {
             let key = format!("in:{}", ch.id);
             let w = self
@@ -894,7 +899,7 @@ impl MixerApp {
             .unwrap_or(sum_in_w.max(200.0))
             .max(196.0);
 
-        let mut sum_hw_w = 0.0_f32;
+        let mut sum_hw_w = 6.0_f32; // includes the glow margin
         for &idx in &hw_indices {
             let key = format!("out:{}", self.config.outputs[idx].id);
             let w = self
@@ -912,7 +917,7 @@ impl MixerApp {
             .unwrap_or(sum_hw_w.max(152.0))
             .max(148.0);
 
-        let mut sum_bus_w = 0.0_f32;
+        let mut sum_bus_w = 6.0_f32; // includes the glow margin
         for &idx in &bus_indices {
             let key = format!("out:{}", self.config.outputs[idx].id);
             let w = self
@@ -960,6 +965,7 @@ impl MixerApp {
                                 .show(ui, |ui| {
                                     ui.horizontal_top(|ui| {
                                         ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.add_space(5.0);
 
                                         if self.config.inputs.is_empty() {
                                             empty_section_placeholder(
@@ -1000,15 +1006,17 @@ impl MixerApp {
                                             let soloed = ch.solo;
                                             let dimmed = any_solo && !soloed;
 
-                                            let border_col = if allow_glow
-                                                && peak > 0.025
-                                                && !muted
-                                                && !dimmed
-                                            {
-                                                tokens.accent_mint.linear_multiply(0.65)
-                                            } else {
-                                                tokens.border
-                                            };
+                                            let level = signal_glow(
+                                                ui,
+                                                &key,
+                                                allow_glow && !muted && !dimmed,
+                                                peak,
+                                            );
+                                            let border_col = blend(
+                                                tokens.border,
+                                                tokens.accent_mint.linear_multiply(0.65),
+                                                level,
+                                            );
 
                                             let frame_resp = egui::Frame::new()
                                                 .fill(tokens.bg_strip)
@@ -1107,7 +1115,7 @@ impl MixerApp {
                                                                 .clicked()
                                                                 {
                                                                     open_modal = Some(
-                                                                        ModalTarget::InputFx(
+                                                                        ModalTarget::InputDsp(
                                                                             ch.id.clone(),
                                                                         ),
                                                                     );
@@ -1266,11 +1274,11 @@ impl MixerApp {
 
                                                             ui.add_space(4.0);
 
-                                                            // 7. Bottom violet-tinted • EQ pill
-                                                            if bottom_eq_pill(ui, tokens).clicked()
+                                                            // 7. Bottom violet-tinted • DSP pill
+                                                            if bottom_dsp_pill(ui, ch.dsp.len(), tokens).clicked()
                                                             {
                                                                 open_modal = Some(
-                                                                    ModalTarget::InputFx(
+                                                                    ModalTarget::InputDsp(
                                                                         ch.id.clone(),
                                                                     ),
                                                                 );
@@ -1285,6 +1293,9 @@ impl MixerApp {
                                                 11,
                                                 tokens,
                                             );
+                                            if muted {
+                                                paint_mute_glow(ui.painter(), frame_resp.response.rect, 11);
+                                            }
 
                                             let (dx, reset) = strip_resize_edge(
                                                 ui,
@@ -1343,6 +1354,7 @@ impl MixerApp {
                                 .show(ui, |ui| {
                                     ui.horizontal_top(|ui| {
                                         ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.add_space(5.0);
 
                                         if hw_indices.is_empty() {
                                             empty_section_placeholder(
@@ -1384,7 +1396,7 @@ impl MixerApp {
                                                 &mut delete_bus_req,
                                             ) {
                                                 open_modal =
-                                                    Some(ModalTarget::BusEq(bus.id.clone()));
+                                                    Some(ModalTarget::BusDsp(bus.id.clone()));
                                             }
                                             let (dx, reset) = strip_resize_edge(
                                                 ui,
@@ -1439,6 +1451,7 @@ impl MixerApp {
 
                             ui.horizontal_top(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
+                                ui.add_space(5.0);
 
                                 if bus_indices.is_empty() {
                                     empty_section_placeholder(
@@ -1479,7 +1492,7 @@ impl MixerApp {
                                         &mut restart_needed,
                                         &mut delete_bus_req,
                                     ) {
-                                        open_modal = Some(ModalTarget::BusEq(bus.id.clone()));
+                                        open_modal = Some(ModalTarget::BusDsp(bus.id.clone()));
                                     }
                                     let (dx, reset) =
                                         strip_resize_edge(ui, strip_h, tr.resize_col_tip, tokens);
@@ -1543,6 +1556,7 @@ impl MixerApp {
                     .map(|o| vec![o.id.clone()])
                     .unwrap_or_default(),
                 fx: InputFx::default(),
+                dsp: Vec::new(),
             });
             restart_needed = true;
         }
@@ -1573,6 +1587,7 @@ impl MixerApp {
                 mute: false,
                 eq_enabled: false,
                 eq_bands: default_eq_bands(),
+                dsp: Vec::new(),
             });
             restart_needed = true;
         }
@@ -1595,6 +1610,7 @@ impl MixerApp {
                 mute: false,
                 eq_enabled: true,
                 eq_bands: default_eq_bands(),
+                dsp: Vec::new(),
             });
             restart_needed = true;
         }
@@ -2141,164 +2157,56 @@ impl MixerApp {
             let screen = ctx.screen_rect();
             let max_w = (screen.width() - 48.0).clamp(360.0, 800.0);
             let max_h = (screen.height() - 64.0).clamp(340.0, 620.0);
-            let default_w = max_w.min(720.0);
+            let default_w = max_w.min(600.0);
             let win_frame = egui::Frame::window(&ctx.style())
-                .fill(tokens.bg_card)
+                // Opaque enough that the console behind never competes with the text.
+                .fill(tokens.bg_card.to_opaque())
                 .stroke(Stroke::new(1.0_f32, tokens.border))
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(14));
+            let window = |title: String, id: &str| {
+                egui::Window::new(title)
+                    .id(egui::Id::new(id))
+                    .collapsible(false)
+                    .resizable(true)
+                    .default_size([default_w, max_h])
+                    .max_width(max_w)
+                    .max_height(max_h)
+                    .default_pos(screen.center())
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .frame(win_frame)
+            };
 
             match target {
-                ModalTarget::InputFx(in_id) => {
+                ModalTarget::InputDsp(in_id) => {
+                    let sources = sidechain_sources(&self.config.inputs, &in_id);
                     if let Some(ch) = self.config.inputs.iter_mut().find(|c| c.id == in_id) {
-                        egui::Window::new(format!("{} — {}", tr.fx_rack_title, ch.label))
-                            .id(egui::Id::new("modal_input_fx"))
+                        let next_id = &mut self.config.next_id;
+                        let dsp_ui = &mut self.dsp_ui;
+                        window(format!("DSP — {}", ch.label), "modal_input_dsp")
                             .open(&mut keep_open)
-                            .collapsible(false)
-                            .resizable(true)
-                            .default_width(default_w)
-                            .max_width(max_w)
-                            .max_height(max_h)
-                            .default_pos(screen.center())
-                            .pivot(egui::Align2::CENTER_CENTER)
-                            .frame(win_frame)
                             .show(ctx, |ui| {
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        if ui.checkbox(&mut ch.use_fx, tr.fx_enabled).changed() {
-                                            changed = true;
-                                        }
-                                        ui.add_space(6.0);
-
-                                        egui::Frame::new()
-                                            .fill(tokens.bg_strip)
-                                            .stroke(Stroke::new(1.0_f32, tokens.border_soft))
-                                            .corner_radius(CornerRadius::same(8))
-                                            .inner_margin(Margin::symmetric(10, 8))
-                                            .show(ui, |ui| {
-                                                ui.horizontal_wrapped(|ui| {
-                                                    if ui
-                                                        .checkbox(
-                                                            &mut ch.fx.gate_enabled,
-                                                            tr.noise_gate,
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .add(
-                                                            egui::Slider::new(
-                                                                &mut ch.fx.gate_threshold_db,
-                                                                -80.0..=-10.0,
-                                                            )
-                                                            .max_decimals(1)
-                                                            .text(tr.thresh_db),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                });
-                                                ui.add_space(4.0);
-                                                ui.horizontal_wrapped(|ui| {
-                                                    if ui
-                                                        .checkbox(
-                                                            &mut ch.fx.comp_enabled,
-                                                            tr.compressor,
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .add(
-                                                            egui::Slider::new(
-                                                                &mut ch.fx.comp_threshold_db,
-                                                                -48.0..=0.0,
-                                                            )
-                                                            .max_decimals(1)
-                                                            .text(tr.thresh_db),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .add(
-                                                            egui::Slider::new(
-                                                                &mut ch.fx.comp_ratio,
-                                                                1.0..=12.0,
-                                                            )
-                                                            .max_decimals(1)
-                                                            .text(tr.ratio),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .add(
-                                                            egui::Slider::new(
-                                                                &mut ch.fx.comp_makeup_db,
-                                                                0.0..=18.0,
-                                                            )
-                                                            .max_decimals(1)
-                                                            .text(tr.makeup_db),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        changed = true;
-                                                    }
-                                                });
-                                            });
-
-                                        ui.add_space(10.0);
-                                        if eq_editor_ui(
-                                            ui,
-                                            &mut ch.fx.eq_bands,
-                                            &mut ch.fx.eq_enabled,
-                                            sr,
-                                            tr,
-                                            tokens,
-                                        ) {
-                                            changed = true;
-                                        }
-                                    });
+                                if !dsp_ui.adding {
+                                    changed |= ui.checkbox(&mut ch.use_fx, tr.fx_enabled).changed();
+                                    ui.add_space(6.0);
+                                }
+                                changed |= dsp_rack(ui, dsp_ui, &mut ch.dsp, next_id, &sources, sr, tr, tokens)
+                                    .changed;
                             });
                     } else {
                         keep_open = false;
                     }
                 }
-                ModalTarget::BusEq(bus_id) => {
+                ModalTarget::BusDsp(bus_id) => {
+                    let sources = sidechain_sources(&self.config.inputs, "");
                     if let Some(bus) = self.config.outputs.iter_mut().find(|b| b.id == bus_id) {
-                        egui::Window::new(format!("{}: {}", tr.eq_output_title, bus.label))
-                            .id(egui::Id::new("modal_bus_eq"))
+                        let next_id = &mut self.config.next_id;
+                        let dsp_ui = &mut self.dsp_ui;
+                        window(format!("DSP — {}", bus.label), "modal_bus_dsp")
                             .open(&mut keep_open)
-                            .collapsible(false)
-                            .resizable(true)
-                            .default_width(default_w)
-                            .max_width(max_w)
-                            .max_height(max_h)
-                            .default_pos(screen.center())
-                            .pivot(egui::Align2::CENTER_CENTER)
-                            .frame(win_frame)
                             .show(ctx, |ui| {
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        if eq_editor_ui(
-                                            ui,
-                                            &mut bus.eq_bands,
-                                            &mut bus.eq_enabled,
-                                            sr,
-                                            tr,
-                                            tokens,
-                                        ) {
-                                            changed = true;
-                                        }
-                                    });
+                                changed |= dsp_rack(ui, dsp_ui, &mut bus.dsp, next_id, &sources, sr, tr, tokens)
+                                    .changed;
                             });
                     } else {
                         keep_open = false;
@@ -2308,6 +2216,7 @@ impl MixerApp {
 
             if !keep_open {
                 self.modal = None;
+                self.dsp_ui = DspUi::default();
             }
             if changed {
                 self.mark_dirty();
@@ -2428,13 +2337,9 @@ fn draw_output_strip(
     let src_h = if show_source_badges { 13.0 } else { 0.0 };
     let fader_h = (inner_h - 95.0 - src_h).clamp(130.0, 680.0);
 
-    let border_alpha = if allow_glow && peak > 0.025 && !bus.mute {
-        245
-    } else if tokens.dark {
-        162
-    } else {
-        198
-    };
+    let level = signal_glow(ui, &bus.id, allow_glow && !bus.mute, peak);
+    let base_alpha = if tokens.dark { 162.0 } else { 198.0 };
+    let border_alpha = (base_alpha + (245.0 - base_alpha) * level) as u8;
 
     let frame_resp = egui::Frame::new()
         .fill(blend(
@@ -2442,14 +2347,7 @@ fn draw_output_strip(
             accent,
             if tokens.dark { 0.06 } else { 0.06 },
         ))
-        .stroke(Stroke::new(
-            if allow_glow && peak > 0.025 && !bus.mute {
-                1.4_f32
-            } else {
-                1.1_f32
-            },
-            rgba(color_rgb, border_alpha),
-        ))
+        .stroke(Stroke::new(1.2_f32, rgba(color_rgb, border_alpha)))
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::symmetric(7, 7))
         .show(ui, |ui| {
@@ -2462,7 +2360,7 @@ fn draw_output_strip(
                     let name_col = if tokens.dark {
                         accent
                     } else {
-                        blend(accent, Color32::from_rgb(0x0f, 0x17, 0x2a), 0.30)
+                        blend(accent, Color32::from_rgb(0x0f, 0x17, 0x2a), 0.55)
                     };
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 1.0;
@@ -2490,14 +2388,14 @@ fn draw_output_strip(
                             RichText::new(format!("{src_count} {}", tr.src_unit))
                                 .monospace()
                                 .size(8.8)
-                                .color(rgba(color_rgb, if tokens.dark { 190 } else { 220 })),
+                                .color(if tokens.dark { rgba(color_rgb, 190) } else { name_col }),
                         );
                     }
 
                     ui.add_space(4.0);
 
                     if bus.is_virtual {
-                        if eq_stats_button(ui, inner_w - 4.0, bus.eq_enabled, color_rgb, tokens)
+                        if dsp_stats_button(ui, inner_w - 4.0, !bus.dsp.is_empty(), color_rgb, tokens)
                             .clicked()
                         {
                             open_eq = true;
@@ -2579,7 +2477,19 @@ fn draw_output_strip(
         });
 
     paint_glass_sheen(ui.painter(), frame_resp.response.rect, 11, tokens);
+    if bus.mute {
+        paint_mute_glow(ui.painter(), frame_resp.response.rect, 11);
+    }
     open_eq
+}
+
+/// Eased 0..1 "has signal" value. Separate on/off thresholds stop the border flickering.
+fn signal_glow(ui: &egui::Ui, key: &str, allowed: bool, peak: f32) -> f32 {
+    let id = egui::Id::new(("signal_glow", key));
+    let was_on = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let on = allowed && peak > if was_on { 0.012 } else { 0.03 };
+    ui.ctx().data_mut(|d| d.insert_temp(id, on));
+    ui.ctx().animate_bool_with_time(id.with("fade"), on, 0.25)
 }
 
 fn open_config_directory() {
@@ -2652,6 +2562,8 @@ fn apply_visuals(ctx: &egui::Context, skin: Skin, glass_opacity: f32) {
     visuals.widgets.open.bg_fill = widget_hover;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, tokens.accent_mint);
 
+    // Pin egui's theme so a Windows light/dark change cannot swap in default visuals.
+    ctx.set_theme(if tokens.dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
@@ -2695,6 +2607,8 @@ impl eframe::App for MixerApp {
         self.handle_window_resize(ctx);
 
         self.draw_top_bar(ctx, tr, tokens);
+        // The title-bar button may have just changed the skin; never paint with stale colours.
+        let tokens = ThemeTokens::from_skin(self.config.skin, self.config.glass_opacity);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(tokens.bg_window).inner_margin(Margin::ZERO))

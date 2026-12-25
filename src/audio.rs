@@ -1,7 +1,7 @@
-use crate::dsp::{soft_limit, Biquad, Dynamics, StereoRingBuffer};
-use crate::model::{
-    db_to_gain, AppConfig, EqBand, InputFx, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_SILENT_ID,
-};
+use crate::dsp::{soft_limit, StereoRingBuffer};
+use crate::fx::NodeProc;
+use crate::model::{db_to_gain, AppConfig, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_SILENT_ID};
+use crate::nodes::DspNode;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, SampleFormat, SampleRate, Stream, StreamConfig, SupportedBufferSize};
 use std::collections::HashMap;
@@ -16,27 +16,44 @@ pub struct DeviceEntry {
     pub label: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct LiveInput {
     device_id: String,
     gain: f32,
     effectively_muted: bool,
-    use_fx: bool,
     /// Indices into `LiveParams::buses` resolved once on the UI thread (zero hashing in audio cb)
     target_bus_indices: Vec<usize>,
-    fx: InputFx,
+    chain: Vec<LiveNode>,
 }
 
-#[derive(Debug, Clone)]
+/// One enabled DSP node. The processor keeps its memory across parameter changes.
+#[derive(Clone)]
+struct LiveNode {
+    node: DspNode,
+    sidechain_idx: Option<usize>,
+    proc: Arc<Mutex<NodeProc>>,
+}
+
+fn run_chain(chain: &[LiveNode], mut l: f32, mut r: f32, dry: &[(f32, f32)]) -> (f32, f32) {
+    for n in chain {
+        let sc = n.sidechain_idx.and_then(|i| dry.get(i).copied()).unwrap_or((0.0, 0.0));
+        // Only the audio callback locks this during playback, so it does not contend.
+        if let Ok(mut proc) = n.proc.try_lock() {
+            (l, r) = proc.process(l, r, sc);
+        }
+    }
+    (l, r)
+}
+
+#[derive(Clone)]
 struct LiveBus {
     is_virtual: bool,
     gain: f32,
     mute: bool,
-    eq_enabled: bool,
-    eq_bands: Vec<EqBand>,
+    chain: Vec<LiveNode>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct LiveParams {
     version: u64,
     limiter_enabled: bool,
@@ -58,15 +75,12 @@ impl Default for LiveParams {
 }
 
 struct InputDspState {
-    dynamics: Dynamics,
-    eq: Vec<Biquad>,
     ring: Arc<StereoRingBuffer>,
     peak: Arc<AtomicU32>,
     phase: f32,
 }
 
 struct BusDspState {
-    eq: Vec<Biquad>,
     peak: Arc<AtomicU32>,
 }
 
@@ -146,6 +160,7 @@ pub struct AudioEngine {
     pub dsp_ms: Arc<AtomicU32>,
     pub last_error: Option<String>,
     live_params: Arc<Mutex<LiveParams>>,
+    procs: HashMap<u64, Arc<Mutex<NodeProc>>>,
     streams: Vec<Stream>,
     param_version: u64,
 }
@@ -164,6 +179,7 @@ impl AudioEngine {
             dsp_ms: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
             last_error: None,
             live_params: Arc::new(Mutex::new(LiveParams::default())),
+            procs: HashMap::new(),
             streams: Vec::new(),
             param_version: 1,
         };
@@ -256,6 +272,36 @@ impl AudioEngine {
             .map(|(idx, b)| (b.id.as_str(), idx))
             .collect();
 
+        let input_index: HashMap<&str, usize> = cfg
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(idx, c)| (c.id.as_str(), idx))
+            .collect();
+        let sr = self.active_sample_rate as f32;
+        let mut old = std::mem::take(&mut self.procs);
+        let procs = &mut self.procs;
+        let mut chain = |nodes: &[DspNode]| -> Vec<LiveNode> {
+            nodes
+                .iter()
+                .map(|n| {
+                    let proc = old
+                        .remove(&n.id)
+                        .unwrap_or_else(|| Arc::new(Mutex::new(NodeProc::new(n, sr))));
+                    procs.insert(n.id, proc.clone());
+                    (n, proc)
+                })
+                .filter(|(n, _)| n.enabled)
+                .map(|(n, proc)| {
+                    LiveNode {
+                        node: n.clone(),
+                        sidechain_idx: n.sidechain.as_deref().and_then(|id| input_index.get(id).copied()),
+                        proc,
+                    }
+                })
+                .collect()
+        };
+
         let inputs = cfg
             .inputs
             .iter()
@@ -263,13 +309,16 @@ impl AudioEngine {
                 device_id: ch.device_id.clone(),
                 gain: db_to_gain(ch.gain_db),
                 effectively_muted: cfg.is_input_effectively_muted(ch, any_solo),
-                use_fx: ch.use_fx,
                 target_bus_indices: ch
                     .output_ids
                     .iter()
                     .filter_map(|id| bus_index_by_id.get(id.as_str()).copied())
                     .collect(),
-                fx: ch.fx.clone(),
+                chain: {
+                    // Build even when bypassed so effect memory survives the FX toggle.
+                    let built = chain(&ch.dsp);
+                    if ch.use_fx { built } else { Vec::new() }
+                },
             })
             .collect();
 
@@ -280,8 +329,7 @@ impl AudioEngine {
                 is_virtual: b.is_virtual,
                 gain: db_to_gain(b.gain_db),
                 mute: b.mute,
-                eq_enabled: b.eq_enabled,
-                eq_bands: b.eq_bands.clone(),
+                chain: chain(&b.dsp),
             })
             .collect();
 
@@ -307,7 +355,8 @@ impl AudioEngine {
     pub fn start(&mut self, cfg: &AppConfig) {
         self.stop();
         self.last_error = None;
-        self.sync_params(cfg);
+        // Processors depend on the sample rate, so they are built once it is known.
+        self.procs.clear();
 
         let host = cpal::default_host();
 
@@ -366,6 +415,7 @@ impl AudioEngine {
             BufferSize::Fixed(n) => n,
             BufferSize::Default => cfg.buffer_size,
         };
+        self.sync_params(cfg);
 
         // Pre-allocate DSP states aligned by vector index to cached_params (zero hashing in callback)
         let mut input_states: Vec<InputDspState> = Vec::with_capacity(cfg.inputs.len());
@@ -374,12 +424,6 @@ impl AudioEngine {
         for ch in &cfg.inputs {
             let ring = Arc::new(StereoRingBuffer::new(4096));
             let peak = self.meters.input_atom(&ch.id);
-            let mut eq = Vec::with_capacity(ch.fx.eq_bands.len());
-            for band in &ch.fx.eq_bands {
-                let mut bq = Biquad::identity();
-                bq.set_coeffs(band, out_sr);
-                eq.push(bq);
-            }
             if ch.device_id != VIRTUAL_SILENT_ID && ch.device_id != TEST_TONE_ID {
                 capture_targets
                     .entry(ch.device_id.clone())
@@ -387,8 +431,6 @@ impl AudioEngine {
                     .push(ring.clone());
             }
             input_states.push(InputDspState {
-                dynamics: Dynamics::new(),
-                eq,
                 ring,
                 peak,
                 phase: 0.0,
@@ -398,13 +440,7 @@ impl AudioEngine {
         let mut bus_states: Vec<BusDspState> = Vec::with_capacity(cfg.outputs.len());
         for bus in &cfg.outputs {
             let peak = self.meters.output_atom(&bus.id);
-            let mut eq = Vec::with_capacity(bus.eq_bands.len());
-            for band in &bus.eq_bands {
-                let mut bq = Biquad::identity();
-                bq.set_coeffs(band, out_sr);
-                eq.push(bq);
-            }
-            bus_states.push(BusDspState { eq, peak });
+            bus_states.push(BusDspState { peak });
         }
 
         // Open one physical input stream per unique active microphone/line-in device
@@ -469,6 +505,7 @@ impl AudioEngine {
         let primary_hw_idx = cfg.outputs.iter().position(|b| !b.is_virtual);
 
         let mut bus_accum: Vec<(f32, f32)> = vec![(0.0, 0.0); bus_states.len()];
+        let mut dry: Vec<(f32, f32)> = vec![(0.0, 0.0); input_states.len()];
         let mut in_peaks: Vec<f32> = vec![0.0; input_states.len()];
         let mut bus_peaks: Vec<f32> = vec![0.0; bus_states.len()];
 
@@ -494,22 +531,14 @@ impl AudioEngine {
                 {
                     cached_version = guard.version;
                     cached_params = guard.clone();
-
-                    for (inp, st) in cached_params.inputs.iter().zip(input_states.iter_mut()) {
-                        while st.eq.len() < inp.fx.eq_bands.len() {
-                            st.eq.push(Biquad::identity());
-                        }
-                        for (idx, band) in inp.fx.eq_bands.iter().enumerate() {
-                            st.eq[idx].set_coeffs(band, out_sr);
-                        }
-                    }
-
-                    for (bus, bst) in cached_params.buses.iter().zip(bus_states.iter_mut()) {
-                        while bst.eq.len() < bus.eq_bands.len() {
-                            bst.eq.push(Biquad::identity());
-                        }
-                        for (idx, band) in bus.eq_bands.iter().enumerate() {
-                            bst.eq[idx].set_coeffs(band, out_sr);
+                    let chains = cached_params
+                        .inputs
+                        .iter()
+                        .map(|i| &i.chain)
+                        .chain(cached_params.buses.iter().map(|b| &b.chain));
+                    for n in chains.flatten() {
+                        if let Ok(mut proc) = n.proc.try_lock() {
+                            proc.update(&n.node);
                         }
                     }
                 }
@@ -524,13 +553,14 @@ impl AudioEngine {
             for frame_idx in 0..frames {
                 bus_accum.fill((0.0, 0.0));
 
-                for (i, (inp, st)) in cached_params
+                // Read every source first so sidechain nodes can listen to any channel.
+                for ((inp, st), slot) in cached_params
                     .inputs
                     .iter()
                     .zip(input_states.iter_mut())
-                    .enumerate()
+                    .zip(dry.iter_mut())
                 {
-                    let (mut l, mut r) = match inp.device_id.as_str() {
+                    *slot = match inp.device_id.as_str() {
                         VIRTUAL_SILENT_ID => (0.0, 0.0),
                         TEST_TONE_ID => {
                             let s = (st.phase * TAU).sin() * 0.22;
@@ -539,25 +569,11 @@ impl AudioEngine {
                         }
                         _ => st.ring.pop_frame(),
                     };
+                }
 
-                    if inp.use_fx {
-                        (l, r) = st.dynamics.process_stereo(
-                            l,
-                            r,
-                            out_sr,
-                            inp.fx.gate_enabled,
-                            inp.fx.gate_threshold_db,
-                            inp.fx.comp_enabled,
-                            inp.fx.comp_threshold_db,
-                            inp.fx.comp_ratio,
-                            inp.fx.comp_makeup_db,
-                        );
-                        if inp.fx.eq_enabled {
-                            for bq in st.eq.iter_mut().take(inp.fx.eq_bands.len()) {
-                                (l, r) = bq.process_stereo(l, r);
-                            }
-                        }
-                    }
+                for (i, inp) in cached_params.inputs.iter().enumerate() {
+                    let (l0, r0) = dry.get(i).copied().unwrap_or((0.0, 0.0));
+                    let (mut l, mut r) = run_chain(&inp.chain, l0, r0, &dry);
 
                     l *= inp.gain;
                     r *= inp.gain;
@@ -579,18 +595,9 @@ impl AudioEngine {
                 let mut master_l = 0.0_f32;
                 let mut master_r = 0.0_f32;
 
-                for (b_idx, (bus, bst)) in cached_params
-                    .buses
-                    .iter()
-                    .zip(bus_states.iter_mut())
-                    .enumerate()
-                {
+                for (b_idx, bus) in cached_params.buses.iter().enumerate().take(bus_peaks.len()) {
                     let (mut bl, mut br) = bus_accum[b_idx];
-                    if bus.eq_enabled {
-                        for bq in bst.eq.iter_mut().take(bus.eq_bands.len()) {
-                            (bl, br) = bq.process_stereo(bl, br);
-                        }
-                    }
+                    (bl, br) = run_chain(&bus.chain, bl, br, &dry);
                     bl *= bus.gain;
                     br *= bus.gain;
                     if use_limiter {

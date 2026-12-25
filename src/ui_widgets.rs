@@ -48,7 +48,7 @@ impl ThemeTokens {
                 border: Color32::from_rgba_unmultiplied(180, 200, 230, 42),
                 border_soft: Color32::from_rgba_unmultiplied(255, 255, 255, 24),
                 specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 42),
-                glass_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 9),
+                glass_sheen: Color32::from_rgba_premultiplied(9, 9, 9, 9),
                 text_strong: Color32::from_rgb(0xf4, 0xf7, 0xfb),
                 text_mid: Color32::from_rgb(0xc8, 0xd0, 0xdc),
                 text_weak: Color32::from_rgb(0x82, 0x8d, 0x9f),
@@ -94,7 +94,7 @@ impl ThemeTokens {
                 border: Color32::from_rgba_unmultiplied(100, 210, 225, 48),
                 border_soft: Color32::from_rgba_unmultiplied(180, 240, 250, 26),
                 specular_top: Color32::from_rgba_unmultiplied(210, 250, 255, 48),
-                glass_sheen: Color32::from_rgba_unmultiplied(120, 235, 245, 11),
+                glass_sheen: Color32::from_rgba_premultiplied(5, 10, 11, 11),
                 text_strong: Color32::from_rgb(0xf0, 0xfb, 0xfd),
                 text_mid: Color32::from_rgb(0xb8, 0xd9, 0xdf),
                 text_weak: Color32::from_rgb(0x6e, 0x97, 0xa3),
@@ -117,7 +117,7 @@ impl ThemeTokens {
                 border: Color32::from_rgba_unmultiplied(192, 132, 252, 48),
                 border_soft: Color32::from_rgba_unmultiplied(230, 210, 255, 26),
                 specular_top: Color32::from_rgba_unmultiplied(245, 225, 255, 48),
-                glass_sheen: Color32::from_rgba_unmultiplied(200, 150, 255, 11),
+                glass_sheen: Color32::from_rgba_premultiplied(9, 6, 11, 11),
                 text_strong: Color32::from_rgb(0xf8, 0xf5, 0xff),
                 text_mid: Color32::from_rgb(0xd4, 0xc7, 0xe8),
                 text_weak: Color32::from_rgb(0x8e, 0x7e, 0xaa),
@@ -140,7 +140,7 @@ impl ThemeTokens {
                 border: Color32::from_rgba_unmultiplied(15, 23, 42, 34),
                 border_soft: Color32::from_rgba_unmultiplied(15, 23, 42, 22),
                 specular_top: Color32::from_rgba_unmultiplied(255, 255, 255, 210),
-                glass_sheen: Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                glass_sheen: Color32::from_rgba_premultiplied(36, 36, 36, 36),
                 text_strong: Color32::from_rgb(0x0f, 0x17, 0x2a),
                 text_mid: Color32::from_rgb(0x33, 0x41, 0x55),
                 text_weak: Color32::from_rgb(0x64, 0x74, 0x8b),
@@ -271,31 +271,56 @@ pub fn paint_glass_sheen(
     if !tokens.is_glass {
         return;
     }
-    let pad = (corner_radius as f32 * 0.65).max(3.0);
-    let sheen_h = (rect.height() * 0.24).clamp(18.0, 72.0);
-    let top_y = rect.top() + 1.0;
-    let bot_y = (top_y + sheen_h).min(rect.bottom() - 2.0);
-    let left_x = rect.left() + pad;
-    let right_x = rect.right() - pad;
+    let r = (corner_radius as f32 - 1.0).max(0.0);
+    let inner = rect.shrink(1.0);
+    let sheen_h = (rect.height() * 0.24).clamp(18.0, 72.0).min(inner.height());
+    if inner.width() <= 2.0 * r || sheen_h <= r {
+        return;
+    }
 
-    if right_x > left_x + 4.0 && bot_y > top_y + 2.0 {
-        let mut mesh = egui::Mesh::default();
-        let top_col = tokens.glass_sheen;
-        let bot_col = Color32::TRANSPARENT;
-        let base = mesh.vertices.len() as u32;
-        mesh.colored_vertex(Pos2::new(left_x, top_y), top_col);
-        mesh.colored_vertex(Pos2::new(right_x, top_y), top_col);
-        mesh.colored_vertex(Pos2::new(left_x, bot_y), bot_col);
-        mesh.colored_vertex(Pos2::new(right_x, bot_y), bot_col);
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base + 1, base + 3, base + 2);
-        painter.add(egui::Shape::mesh(mesh));
+    // Horizontal slices: many across the rounded corner, then one long fade to clear.
+    const ARC: usize = 8;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=ARC + 1 {
+        let dy = if i <= ARC { r * i as f32 / ARC as f32 } else { sheen_h };
+        let inset = if dy < r { r - (r * r - (r - dy) * (r - dy)).sqrt() } else { 0.0 };
+        let col = tokens.glass_sheen.linear_multiply(1.0 - dy / sheen_h);
+        let y = inner.top() + dy;
+        mesh.colored_vertex(Pos2::new(inner.left() + inset, y), col);
+        mesh.colored_vertex(Pos2::new(inner.right() - inset, y), col);
+        if i > 0 {
+            let v = (i * 2) as u32;
+            mesh.add_triangle(v - 2, v - 1, v);
+            mesh.add_triangle(v - 1, v + 1, v);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    painter.line_segment(
+        [Pos2::new(inner.left() + r, inner.top()), Pos2::new(inner.right() - r, inner.top())],
+        Stroke::new(1.0_f32, tokens.specular_top),
+    );
+}
 
-        painter.line_segment(
-            [Pos2::new(left_x + 2.0, top_y), Pos2::new(right_x - 2.0, top_y)],
-            Stroke::new(1.0_f32, tokens.specular_top),
+/// Soft red halo marking a muted strip.
+pub fn paint_mute_glow(painter: &egui::Painter, rect: Rect, corner_radius: u8) {
+    let red = |a: u8| Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, a);
+    for i in 0..5_u8 {
+        // Outward halo and a matching inward one, fading with distance.
+        let alpha = [70, 46, 28, 15, 7][i as usize];
+        painter.rect_stroke(
+            rect.expand(i as f32),
+            CornerRadius::same(corner_radius + i),
+            Stroke::new(1.0_f32, red(alpha)),
+            StrokeKind::Outside,
+        );
+        painter.rect_stroke(
+            rect.shrink(i as f32),
+            CornerRadius::same(corner_radius.saturating_sub(i)),
+            Stroke::new(1.0_f32, red(alpha)),
+            StrokeKind::Inside,
         );
     }
+    painter.rect_stroke(rect, CornerRadius::same(corner_radius), Stroke::new(1.2_f32, red(200)), StrokeKind::Inside);
 }
 
 /// Clickable mini theme preview card for the Settings Skin selector.
@@ -492,11 +517,11 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
     ];
     painter.add(egui::Shape::line(pts, Stroke::new(1.6_f32, icon_col)));
 
-    response.on_hover_text("FX Rack & EQ")
+    response.on_hover_text("DSP effects")
 }
 
 /// Dark inset `EQ` button with mini bar-chart icon on virtual bus strips (matches reference STATS pill).
-pub fn eq_stats_button(
+pub fn dsp_stats_button(
     ui: &mut Ui,
     width: f32,
     active: bool,
@@ -554,7 +579,7 @@ pub fn eq_stats_button(
     painter.text(
         Pos2::new(cx + 6.0, cy),
         Align2::CENTER_CENTER,
-        "EQ",
+        "DSP",
         FontId::proportional(9.5),
         fg,
     );
@@ -618,7 +643,7 @@ pub fn studio_fader(
     );
 
     let track_bg = match accent {
-        Some(a) => rgba(a, if tokens.dark { 82 } else { 110 }),
+        Some(a) => rgba(a, if tokens.dark { 82 } else { 170 }),
         None => {
             if tokens.dark {
                 Color32::from_rgba_unmultiplied(255, 255, 255, 44)
@@ -818,8 +843,8 @@ pub fn pill_action_button(
     response
 }
 
-/// Bottom purple-tinted `• EQ` quick-open pill button on each input strip.
-pub fn bottom_eq_pill(ui: &mut Ui, tokens: ThemeTokens) -> Response {
+/// Bottom purple-tinted `• DSP` quick-open pill button on each input strip.
+pub fn bottom_dsp_pill(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Response {
     let w = ui.available_width().max(40.0);
     let h = 23.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -853,11 +878,11 @@ pub fn bottom_eq_pill(ui: &mut Ui, tokens: ThemeTokens) -> Response {
 
     let cx = rect.center().x;
     let cy = rect.center().y;
-    painter.circle_filled(Pos2::new(cx - 11.0, cy), 2.3, purple);
+    painter.circle_filled(Pos2::new(cx - if count > 0 { 19.0 } else { 15.0 }, cy), 2.3, purple);
     painter.text(
         Pos2::new(cx + 3.0, cy),
         Align2::CENTER_CENTER,
-        "EQ",
+        if count > 0 { format!("DSP {count}") } else { "DSP".to_string() },
         FontId::proportional(9.5),
         fg,
     );

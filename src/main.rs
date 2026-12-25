@@ -3,6 +3,9 @@
 mod app;
 mod audio;
 mod dsp;
+mod dsp_ui;
+mod fx;
+mod nodes;
 mod i18n;
 mod model;
 mod ui_widgets;

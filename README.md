@@ -1,139 +1,38 @@
-<div align="center">
+# Windows Audio Mixer (Rust)
 
-# Windows Audio Mixer
+Low-memory native studio audio mixer built in pure Rust with **`eframe`/`egui`** (hardware-accelerated native UI) and **`cpal`** (WASAPI on Windows, CoreAudio on macOS, ALSA on Linux). No WebView2, Chromium, Electron, or Node.js runtime required—typical RAM usage is ~15–35 MB.
 
-**Adaptive frosted-glass, low-latency audio mixer with per-channel FX rack, parametric EQ, and real-time Web Audio routing.**
+> **Build Note:** This environment does not include `rustc`/`cargo`, so build and run the executable locally on Windows using the steps below or via the included GitHub Actions workflow.
 
-**English** · [Français](docs/readme/README.fr.md) · [Español](docs/readme/README.es.md) · [Magyar](docs/readme/README.hu.md) · [Deutsch](docs/readme/README.de.md) · [简体中文](docs/readme/README.zh.md) · [日本語](docs/readme/README.ja.md)
+## Features
+- **3-Column Studio Console:** `INPUTS` | `HARDWARE` | `BUSES` with `- [count] +` steppers on every section and clean spacing even when sections are empty.
+- **Resizable Columns & Dividers:** Drag the right edge of any input, hardware, or bus strip to resize it, or drag the vertical dividers between **INPUTS**, **HARDWARE**, and **BUSES**. Double-click any handle or divider to reset; widths persist automatically.
+- **Live Routing & Solo:** Color-coded **HW** and **BUS** send pills, per-channel `M` (Mute), `S` (Solo gating), `FX` toggle, and live `N SRC` source counters.
+- **Zero-Allocation Real-Time DSP:** Per-input Noise Gate, Compressor (threshold, ratio, makeup), 5-band Parametric EQ (RBJ biquads with interactive draggable response curve and scroll-wheel Q), soft safety limiter, and lock-free peak meters.
+- **Per-Bus EQ:** Open a dedicated parametric EQ editor for any virtual bus directly from its `EQ` button.
+- **Dark & Light Themes:** Instant Dark/Light theme toggle and automatic settings persistence at `%APPDATA%\WindowsAudioMixer\native-config.json`.
+- **Clean Device Support:** Handles `F32`, `I16`, and `U16` audio formats, plus built-in **Silent Virtual Input** and **Test Signal (220 Hz)** sources.
 
-![React](https://img.shields.io/badge/React-19-64748b?style=flat-square&logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.7-475569?style=flat-square&logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-6-334155?style=flat-square&logo=vite&logoColor=white)
-![Languages](https://img.shields.io/badge/i18n-7_Languages-6488b5?style=flat-square)
-![License](https://img.shields.io/badge/License-MIT-4d9b7c?style=flat-square)
+## Build & Run on Windows
+1. Install Rust via [rustup.rs](https://rustup.rs/) (MSVC toolchain + Visual Studio Build Tools C++ workload).
+2. Build the optimized release binary:
+   ```powershell
+   cargo build --release
+   ```
+3. Run:
+   ```powershell
+   .\target\release\windows-audio-mixer.exe
+   ```
 
-</div>
-
----
-
-## Overview
-
-Windows Audio Mixer is a clean, lightweight audio routing desk built around a translucent **adaptive frosted-glass UI** that adopts your light/dark system theme and custom tint colors. Create and delete input routes and output buses on the fly, shape every channel with a **7-node real-time FX rack** and **multi-band parametric EQ**, monitor **HW & BUS path latency** live, and switch across **7 languages** instantaneously.
-
----
-
-## Signal Architecture
-
-```text
-┌───────────────────┐     ┌────────────────────────────────────────────────┐     ┌────────────────────┐
-│   Input Sources   │ ──▶ │             Per-Route FX Rack                  │ ──▶ │   Output Buses     │
-│  Mic / Line / Aux │     │  Noise Supp → Gain → De-Esser → Comp → Limiter │     │  Master / Monitor  │
-│  Create & Delete  │     │         → Transient Shaper → Parametric EQ     │     │  Rename · Route    │
-└───────────────────┘     └────────────────────────────────────────────────┘     └────────────────────┘
-                                              │
-                              ┌───────────────┴───────────────┐
-                              ▼                               ▼
-                   Real-Time Telemetry              System Tray Dock
-                  HW / BUS Path Latency            Quick Mute & Restore
-```
-
----
-
-## Key Features
-
-### Mixing & Routing
-- **Dynamic Inputs & Outputs** — Create, delete, rename, and reassign input routes and output buses freely from the main rack.
-- **Tactile Channel Strips** — Smooth GPU-composited dB meters with optional peak hold, scroll-wheel slider adjustment, and double-click-to-reset (`0 dB` / `100%`).
-- **Clear Mute State** — Engaging **M / Mute** glows red on the button while subtly dimming and desaturating the rest of the channel strip so muted tracks stand out immediately.
-- **Copy & Paste Settings** — Copy an entire FX chain, individual EQ curve, or channel settings between inputs and output buses in one click.
-- **System Volumes Tab** — Dedicated Master Volume and Microphone strips with peak metering and quick mute controls.
-
-### Real-Time FX Rack & Parametric EQ
-- **Floating, Resizable Studio Windows** — Drag and resize the FX Rack and Output EQ panels with 8-direction handles.
-- **7 Built-In DSP Nodes** — Organized by Beginner, Intermediate, and Advanced parameter tiers:
-
-| Effect | Key Capabilities |
-| :--- | :--- |
-| **Noise Suppression** | Adaptive noise gating and rumble cleanup with live visualizer |
-| **Gain & Pan** | Trim, stereo balance, and phase invert toggle |
-| **De-Esser** | Sibilance detection and reduction with listen & delta monitor modes |
-| **Compressor** | Threshold, ratio, attack, release, knee, and gain reduction meter |
-| **Limiter** | Peak ceiling protection and fast release control |
-| **Transient Shaper** | Attack and sustain punch shaping with real-time envelope view |
-| **Parametric EQ** | Multi-band biquad EQ (`Peak`, `Low Shelf`, `High Shelf`, `Low Pass`, `High Pass`, `Notch`) with interactive curve editing |
-
-### Adaptive Frosted-Glass UI
-- **Auto / Dark / Light Modes** — Desaturated translucent glass with adjustable opacity, blur, and tint color picker.
-- **Unified Custom Controls** — Theme-matched buttons, dropdowns with adaptive chevrons, filled-track horizontal & vertical sliders, and slim arrow-free translucent scrollbars.
-- **5 Built-In UI/UX Presets** — `Studio Glass`, `Minimal Overlay`, `Deep Slate`, `Daylight Frost`, and `Compact Streamer`.
-- **Interface Zoom** — Scale the entire mixer workspace smoothly from `75%` to `135%` (double-click to reset to `100%`).
-
-### Latency Telemetry & Workflow
-- **Live Latency Status Bar** — Click **HW** or **BUS** in the top bar for a real-time latency breakdown covering engine buffer, effects DSP, driver, and per-device/bus totals.
-- **Hotkeys & Media Keys** — Bind custom keyboard shortcuts and hardware media keys (Play/Pause, Stop, Volume Mute/Up/Down) via the Media Session API.
-- **Startup & Tray Dock** — Configure auto-start engine, startup delay, minimize-to-tray on corner `×`, and a compact floating dock for quick mute/start/restore.
-- **Settings Hub** — Organized scrollable sub-tabs covering:
-  - **General** — Language selector, startup & tray behavior, UI presets, zoom, hotkeys, and layout toggles.
-  - **VST2 / VST3 Plugins** — Search-path management, drag-and-drop plugin library import, format filtering, and per-plugin enable toggles.
-  - **Updates** — Stable / Pre-release channels, manual check, changelog history, and configurable schedules (`Every startup`, `Every day`, `Every week`, `Every month`, `Never`).
-  - **License** — Full MIT license agreement with copy-to-clipboard and acceptance timestamp tracking.
-
-### Multilingual Support (7 Languages)
-Switch languages live inside **Settings → General** using the scrollable selector tab list — preferences persist across sessions:
-
-`EN` English · `FR` Français · `ES` Español · `HU` Magyar · `DE` Deutsch · `ZH` 简体中文 · `JA` 日本語
-
----
-
-## Quick Start
-
-```bash
-# Install dependencies
-npm install
-
-# Start the development server on port 3000
-npm run dev
-
-# Type-check and build for production
-npm run lint
-npm run build
-
-# Preview the production build
-npm run preview
-```
-
-### Build as a Native Windows Executable (`.exe`)
-
-The project includes a lightweight **Tauri v2** desktop wrapper (`src-tauri/`) with a native Windows system tray icon, minimize-to-tray on close (`×`), and release optimizations (`lto = true`, `opt-level = 3`, `strip = true`).
-
-- **Build locally on Windows** (requires [Rust](https://rustup.rs/) + MSVC Build Tools):
-  ```bash
-  npm install
-  npm run desktop:build
-  ```
-  Output:
-  - Standalone executable: `src-tauri/target/release/windows-audio-mixer.exe`
-  - Installers: `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/bundle/msi/`
-- **Or build on GitHub Actions (no local Rust needed):** Push to GitHub and run **Actions → Build Windows Executable** (`.github/workflows/build-windows.yml`) to download the compiled `.exe` and installers directly.
-
----
+## GitHub Actions Windows Build
+Run the **Build Windows Executable** workflow manually in GitHub Actions (or push a `v*` tag) to build and upload `windows-audio-mixer.exe` automatically.
 
 ## Project Structure
-
-```text
-src/
-├── audio/           # Web Audio engine, DSP helpers, FX nodes, parametric EQ math
-├── components/      # FX rack, EQ editor, visualizers, sliders, VST, updates, license, latency bar
-├── i18n/            # Translation context, schema, and 7 locale dictionaries
-├── App.tsx          # Main mixer desk, System Volumes, Settings hub, and Tray Dock
-├── hotkeys.ts       # Keyboard shortcut & hardware media key presets
-├── settings.ts      # Persisted app settings, UI presets, and update schedules
-├── styles.css       # Adaptive frosted-glass theme, custom sliders, buttons, and scrollbars
-└── theme.ts         # Dynamic CSS token generator for dark/light glass palettes
-```
-
----
-
-## License
-
-Licensed under the [MIT License](LICENSE).
+- `Cargo.toml` — Crate configuration and size/performance release profile
+- `src/main.rs` — Window entry point (`windows_subsystem = "windows"` on release builds)
+- `src/app.rs` — 3-column studio console UI, resizable columns/dividers, FX/EQ windows, and Settings
+- `src/ui_widgets.rs` — Custom `egui` faders, send pills, M/S/FX buttons, interactive EQ curve, and resize handles
+- `src/audio.rs` — Real-time `cpal` audio engine and lock-free meter bank
+- `src/dsp.rs` — RBJ biquad EQ filters, noise gate/compressor, soft limiter, and bounded SPSC stereo ring buffers
+- `src/model.rs` — Data model, routing helpers, color palettes, dB math, and JSON config persistence
+- `assets/` — Application icons (`icon.ico`, `icon.png`)

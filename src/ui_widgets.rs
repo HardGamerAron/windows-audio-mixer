@@ -1699,9 +1699,10 @@ pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
 
 /// Crisp iOS-style purple toggle switch used throughout the Settings view.
 pub fn ios_toggle_switch(ui: &mut Ui, value: &mut bool, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::click());
     if response.clicked() {
         *value = !*value;
+        response.mark_changed();
     }
     let painter = ui.painter_at(rect);
 

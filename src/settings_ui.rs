@@ -220,7 +220,6 @@ pub fn draw_settings_view(
             match state.sub_tab {
                 SettingsSubTab::General => {
                     draw_general_subtab(
-                        ctx,
                         ui,
                         avail_w,
                         state,
@@ -271,7 +270,7 @@ fn draw_telemetry_cards(
         .iter()
         .map(|ch| {
             if ch.use_fx {
-                ch.dsp.iter().filter(|n| !n.bypass).count()
+                ch.dsp.iter().filter(|n| n.enabled).count()
             } else {
                 0
             }
@@ -280,7 +279,7 @@ fn draw_telemetry_cards(
         + cfg
             .outputs
             .iter()
-            .map(|b| b.dsp.iter().filter(|n| !n.bypass).count())
+            .map(|b| b.dsp.iter().filter(|n| n.enabled).count())
             .sum::<usize>();
     let total_fx: usize = cfg.inputs.iter().map(|ch| ch.dsp.len()).sum::<usize>()
         + cfg.outputs.iter().map(|b| b.dsp.len()).sum::<usize>();
@@ -417,7 +416,6 @@ fn draw_telemetry_cards(
 
 #[allow(clippy::too_many_arguments)]
 fn draw_general_subtab(
-    ctx: &egui::Context,
     ui: &mut egui::Ui,
     avail_w: f32,
     state: &mut SettingsUiState,
@@ -1671,52 +1669,55 @@ fn draw_vst_subtab(
                             .show(ui, |ui| {
                                 for idx in matches {
                                     let p = &mut cfg.vst_plugins[idx];
-                                    egui::Frame::new()
-                                        .fill(tokens.bg_inset)
-                                        .stroke(Stroke::new(1.0_f32, tokens.border))
-                                        .corner_radius(CornerRadius::same(7))
-                                        .inner_margin(Margin::symmetric(10, 7))
-                                        .show(ui, |ui| {
-                                            let rw = ui.available_width();
-                                            ui.set_width(rw);
-                                            ui.horizontal(|ui| {
-                                                status_badge_pill(
-                                                    ui,
-                                                    p.format.label(),
-                                                    tokens.accent_purple,
-                                                    true,
-                                                    tokens,
-                                                );
-                                                ui.vertical(|ui| {
-                                                    ui.spacing_mut().item_spacing.y = 1.0;
-                                                    ui.label(
-                                                        RichText::new(&p.name)
-                                                            .size(10.8)
-                                                            .strong()
-                                                            .color(tokens.text_strong),
+                                    let row_id = p.id.clone();
+                                    ui.push_id(row_id, |ui| {
+                                        egui::Frame::new()
+                                            .fill(tokens.bg_inset)
+                                            .stroke(Stroke::new(1.0_f32, tokens.border))
+                                            .corner_radius(CornerRadius::same(7))
+                                            .inner_margin(Margin::symmetric(10, 7))
+                                            .show(ui, |ui| {
+                                                let rw = ui.available_width();
+                                                ui.set_width(rw);
+                                                ui.horizontal(|ui| {
+                                                    status_badge_pill(
+                                                        ui,
+                                                        p.format.label(),
+                                                        tokens.accent_purple,
+                                                        true,
+                                                        tokens,
                                                     );
-                                                    ui.label(
-                                                        RichText::new(&p.path)
-                                                            .monospace()
-                                                            .size(8.8)
-                                                            .color(tokens.text_weak),
+                                                    ui.vertical(|ui| {
+                                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                                        ui.label(
+                                                            RichText::new(&p.name)
+                                                                .size(10.8)
+                                                                .strong()
+                                                                .color(tokens.text_strong),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(&p.path)
+                                                                .monospace()
+                                                                .size(8.8)
+                                                                .color(tokens.text_weak),
+                                                        );
+                                                    });
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if ui.small_button("×").clicked() {
+                                                                remove_idx = Some(idx);
+                                                            }
+                                                            if ios_toggle_switch(ui, &mut p.enabled, tokens)
+                                                                .changed()
+                                                            {
+                                                                out.layout_dirty = true;
+                                                            }
+                                                        },
                                                     );
                                                 });
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(Align::Center),
-                                                    |ui| {
-                                                        if ui.small_button("×").clicked() {
-                                                            remove_idx = Some(idx);
-                                                        }
-                                                        if ios_toggle_switch(ui, &mut p.enabled, tokens)
-                                                            .changed()
-                                                        {
-                                                            out.layout_dirty = true;
-                                                        }
-                                                    },
-                                                );
                                             });
-                                        });
+                                    });
                                     ui.add_space(4.0);
                                 }
                             });
@@ -1892,12 +1893,13 @@ fn draw_update_subtab(
                               state: &mut SettingsUiState,
                               cfg: &mut AppConfig,
                               out: &mut SettingsOutcome| {
+        let status_badge = state.update_status_badge.clone();
         studio_card(
             ui,
             w,
             "Update Checker",
             &format!("Repository: {REPO_SLUG}"),
-            Some(&state.update_status_badge),
+            Some(status_badge.as_str()),
             tokens,
             |ui| {
                 let tile_w = ((w - 28.0 - 8.0) * 0.5).max(120.0);

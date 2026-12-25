@@ -907,3 +907,452 @@ export class EqPlugin implements AudioPlugin {
     ];
   }
 }
+
+/** Helper: linear-interpolated circular delay buffer for smooth modulation without zippering. */
+function readDelayLinear(buf: Float32Array, writePos: number, delaySamples: number): number {
+  const n = buf.length;
+  const clamped = clamp(delaySamples, 1, n - 2);
+  let idx = writePos - clamped;
+  while (idx < 0) idx += n;
+  const i0 = Math.floor(idx) % n;
+  const i1 = (i0 + 1) % n;
+  const frac = idx - Math.floor(idx);
+  return buf[i0] * (1 - frac) + buf[i1] * frac;
+}
+
+/** 11. Stereo Chorus (dual-phase modulated delay line). */
+export class ChorusPlugin implements StereoNodeProcessor {
+  name = 'Chorus';
+  latencyMs = 0;
+  private bufL: Float32Array;
+  private bufR: Float32Array;
+  private pos = 0;
+  private phase = 0;
+
+  constructor(
+    public rateHz: number = 0.85,
+    public depthMs: number = 4.5,
+    public delayMs: number = 14,
+    public feedbackPct: number = 15,
+    public spreadPct: number = 100,
+    public mixPct: number = 35,
+    sr: number = SAMPLE_RATE,
+  ) {
+    const cap = Math.max(256, Math.ceil(sr * 0.12));
+    this.bufL = new Float32Array(cap);
+    this.bufR = new Float32Array(cap);
+  }
+
+  updateParams(
+    rateHz: number,
+    depthMs: number,
+    delayMs: number,
+    feedbackPct: number,
+    spreadPct: number,
+    mixPct: number,
+  ): void {
+    this.rateHz = rateHz;
+    this.depthMs = depthMs;
+    this.delayMs = delayMs;
+    this.feedbackPct = feedbackPct;
+    this.spreadPct = spreadPct;
+    this.mixPct = mixPct;
+  }
+
+  processStereo(left: Float32Array, right: Float32Array, sr: number, meter: NodeMeterState): void {
+    const n = this.bufL.length;
+    const rate = clamp(this.rateHz, 0.05, 8);
+    const depthSamples = (clamp(this.depthMs, 0.2, 20) * sr) / 1000;
+    const baseSamples = (clamp(this.delayMs, 4, 45) * sr) / 1000;
+    const fb = clamp(this.feedbackPct / 100, -0.7, 0.7);
+    const phaseOffset = (clamp(this.spreadPct, 0, 100) / 100) * Math.PI * 0.5;
+    const mix = clamp(this.mixPct / 100, 0, 1);
+    const phaseInc = (2 * Math.PI * rate) / sr;
+
+    let inL = 0;
+    let inR = 0;
+    let outL = 0;
+    let outR = 0;
+
+    for (let i = 0; i < left.length; i++) {
+      const l = sanitizeSample(left[i]);
+      const r = sanitizeSample(right[i]);
+      if (Math.abs(l) > inL) inL = Math.abs(l);
+      if (Math.abs(r) > inR) inR = Math.abs(r);
+
+      const modL = Math.sin(this.phase);
+      const modR = Math.sin(this.phase + phaseOffset);
+      this.phase += phaseInc;
+      if (this.phase >= Math.PI * 2) this.phase -= Math.PI * 2;
+
+      const wetL = readDelayLinear(this.bufL, this.pos, baseSamples + modL * depthSamples);
+      const wetR = readDelayLinear(this.bufR, this.pos, baseSamples + modR * depthSamples);
+
+      this.bufL[this.pos] = sanitizeSample(l + wetL * fb);
+      this.bufR[this.pos] = sanitizeSample(r + wetR * fb);
+      this.pos = (this.pos + 1) % n;
+
+      const ol = l * (1 - mix) + wetL * mix;
+      const or = r * (1 - mix) + wetR * mix;
+      left[i] = ol;
+      right[i] = or;
+      if (Math.abs(ol) > outL) outL = Math.abs(ol);
+      if (Math.abs(or) > outR) outR = Math.abs(or);
+    }
+
+    meter.inPeakL = inL;
+    meter.inPeakR = inR;
+    meter.outPeakL = outL;
+    meter.outPeakR = outR;
+    meter.active = outL > 0.001 || outR > 0.001;
+  }
+}
+
+/** 12. Stereo Flanger (ultra-short comb-swept delay with feedback). */
+export class FlangerPlugin implements StereoNodeProcessor {
+  name = 'Flanger';
+  latencyMs = 0;
+  private bufL: Float32Array;
+  private bufR: Float32Array;
+  private pos = 0;
+  private phase = 0;
+
+  constructor(
+    public rateHz: number = 0.35,
+    public depthMs: number = 2.4,
+    public delayMs: number = 2.8,
+    public feedbackPct: number = 45,
+    public spreadPct: number = 65,
+    public mixPct: number = 45,
+    sr: number = SAMPLE_RATE,
+  ) {
+    const cap = Math.max(256, Math.ceil(sr * 0.05));
+    this.bufL = new Float32Array(cap);
+    this.bufR = new Float32Array(cap);
+  }
+
+  updateParams(
+    rateHz: number,
+    depthMs: number,
+    delayMs: number,
+    feedbackPct: number,
+    spreadPct: number,
+    mixPct: number,
+  ): void {
+    this.rateHz = rateHz;
+    this.depthMs = depthMs;
+    this.delayMs = delayMs;
+    this.feedbackPct = feedbackPct;
+    this.spreadPct = spreadPct;
+    this.mixPct = mixPct;
+  }
+
+  processStereo(left: Float32Array, right: Float32Array, sr: number, meter: NodeMeterState): void {
+    const n = this.bufL.length;
+    const rate = clamp(this.rateHz, 0.05, 6);
+    const depthSamples = (clamp(this.depthMs, 0.1, 8) * sr) / 1000;
+    const baseSamples = (clamp(this.delayMs, 0.4, 12) * sr) / 1000;
+    const fb = clamp(this.feedbackPct / 100, -0.88, 0.88);
+    const phaseOffset = (clamp(this.spreadPct, 0, 100) / 100) * Math.PI * 0.5;
+    const mix = clamp(this.mixPct / 100, 0, 1);
+    const phaseInc = (2 * Math.PI * rate) / sr;
+
+    let inL = 0;
+    let inR = 0;
+    let outL = 0;
+    let outR = 0;
+
+    for (let i = 0; i < left.length; i++) {
+      const l = sanitizeSample(left[i]);
+      const r = sanitizeSample(right[i]);
+      if (Math.abs(l) > inL) inL = Math.abs(l);
+      if (Math.abs(r) > inR) inR = Math.abs(r);
+
+      const modL = Math.sin(this.phase);
+      const modR = Math.sin(this.phase + phaseOffset);
+      this.phase += phaseInc;
+      if (this.phase >= Math.PI * 2) this.phase -= Math.PI * 2;
+
+      const dL = Math.max(1.5, baseSamples + modL * depthSamples);
+      const dR = Math.max(1.5, baseSamples + modR * depthSamples);
+      const wetL = readDelayLinear(this.bufL, this.pos, dL);
+      const wetR = readDelayLinear(this.bufR, this.pos, dR);
+
+      this.bufL[this.pos] = clamp(sanitizeSample(l + wetL * fb), -2, 2);
+      this.bufR[this.pos] = clamp(sanitizeSample(r + wetR * fb), -2, 2);
+      this.pos = (this.pos + 1) % n;
+
+      const ol = l * (1 - mix) + wetL * mix;
+      const or = r * (1 - mix) + wetR * mix;
+      left[i] = ol;
+      right[i] = or;
+      if (Math.abs(ol) > outL) outL = Math.abs(ol);
+      if (Math.abs(or) > outR) outR = Math.abs(or);
+    }
+
+    meter.inPeakL = inL;
+    meter.inPeakR = inR;
+    meter.outPeakL = outL;
+    meter.outPeakR = outR;
+    meter.active = outL > 0.001 || outR > 0.001;
+  }
+}
+
+/** 13. Stereo Phaser (4/6-stage first-order allpass notch sweep). */
+export class PhaserPlugin implements StereoNodeProcessor {
+  name = 'Phaser';
+  latencyMs = 0;
+  private apL = new Float32Array(6);
+  private apR = new Float32Array(6);
+  private lastL = 0;
+  private lastR = 0;
+  private phase = 0;
+
+  constructor(
+    public rateHz: number = 0.5,
+    public depthPct: number = 70,
+    public baseFreqHz: number = 650,
+    public feedbackPct: number = 35,
+    public stages: number = 4,
+    public mixPct: number = 50,
+  ) {}
+
+  updateParams(
+    rateHz: number,
+    depthPct: number,
+    baseFreqHz: number,
+    feedbackPct: number,
+    stages: number,
+    mixPct: number,
+  ): void {
+    this.rateHz = rateHz;
+    this.depthPct = depthPct;
+    this.baseFreqHz = baseFreqHz;
+    this.feedbackPct = feedbackPct;
+    this.stages = stages;
+    this.mixPct = mixPct;
+  }
+
+  processStereo(left: Float32Array, right: Float32Array, sr: number, meter: NodeMeterState): void {
+    const rate = clamp(this.rateHz, 0.05, 8);
+    const depth = clamp(this.depthPct / 100, 0, 1);
+    const base = clamp(this.baseFreqHz, 120, 4000);
+    const fb = clamp(this.feedbackPct / 100, -0.85, 0.85);
+    const numStages = Math.round(clamp(this.stages, 2, 6));
+    const mix = clamp(this.mixPct / 100, 0, 1);
+    const phaseInc = (2 * Math.PI * rate) / sr;
+    const minHz = Math.max(80, base * 0.25);
+    const maxHz = Math.min(sr * 0.35, base * (1 + depth * 4.5));
+
+    let inL = 0;
+    let inR = 0;
+    let outL = 0;
+    let outR = 0;
+
+    for (let i = 0; i < left.length; i++) {
+      const l = sanitizeSample(left[i]);
+      const r = sanitizeSample(right[i]);
+      if (Math.abs(l) > inL) inL = Math.abs(l);
+      if (Math.abs(r) > inR) inR = Math.abs(r);
+
+      const sL = (Math.sin(this.phase) + 1) * 0.5;
+      const sR = (Math.sin(this.phase + 0.55) + 1) * 0.5;
+      this.phase += phaseInc;
+      if (this.phase >= Math.PI * 2) this.phase -= Math.PI * 2;
+
+      const fL = minHz + (maxHz - minHz) * sL;
+      const fR = minHz + (maxHz - minHz) * sR;
+      const tL = Math.tan((Math.PI * fL) / sr);
+      const tR = Math.tan((Math.PI * fR) / sr);
+      const aL = (1 - tL) / (1 + tL);
+      const aR = (1 - tR) / (1 + tR);
+
+      let yL = l + this.lastL * fb;
+      let yR = r + this.lastR * fb;
+      for (let st = 0; st < numStages; st++) {
+        const wL = -aL * yL + this.apL[st];
+        this.apL[st] = yL + aL * wL;
+        yL = wL;
+
+        const wR = -aR * yR + this.apR[st];
+        this.apR[st] = yR + aR * wR;
+        yR = wR;
+      }
+      this.lastL = clamp(sanitizeSample(yL), -2, 2);
+      this.lastR = clamp(sanitizeSample(yR), -2, 2);
+
+      const ol = l * (1 - mix) + yL * mix;
+      const or = r * (1 - mix) + yR * mix;
+      left[i] = ol;
+      right[i] = or;
+      if (Math.abs(ol) > outL) outL = Math.abs(ol);
+      if (Math.abs(or) > outR) outR = Math.abs(or);
+    }
+
+    meter.inPeakL = inL;
+    meter.inPeakR = inR;
+    meter.outPeakL = outL;
+    meter.outPeakR = outR;
+    meter.active = outL > 0.001 || outR > 0.001;
+  }
+}
+
+/** 14. Stereo Imager (Mid/Side width, balance, and mono bass crossover). */
+export class StereoImagerPlugin implements StereoNodeProcessor {
+  name = 'Stereo Imager';
+  latencyMs = 0;
+  private lpL = 0;
+  private lpR = 0;
+
+  constructor(
+    public widthPct: number = 125,
+    public midGainDb: number = 0,
+    public sideGainDb: number = 0,
+    public balance: number = 0,
+    public monoBassHz: number = 120,
+  ) {}
+
+  updateParams(
+    widthPct: number,
+    midGainDb: number,
+    sideGainDb: number,
+    balance: number,
+    monoBassHz: number,
+  ): void {
+    this.widthPct = widthPct;
+    this.midGainDb = midGainDb;
+    this.sideGainDb = sideGainDb;
+    this.balance = balance;
+    this.monoBassHz = monoBassHz;
+  }
+
+  processStereo(left: Float32Array, right: Float32Array, sr: number, meter: NodeMeterState): void {
+    const width = clamp(this.widthPct / 100, 0, 2);
+    const midG = toLinear(this.midGainDb);
+    const sideG = toLinear(this.sideGainDb) * width;
+    const bal = clamp(this.balance, -1, 1);
+    const balL = bal > 0 ? 1 - bal : 1;
+    const balR = bal < 0 ? 1 + bal : 1;
+    const useMonoBass = this.monoBassHz > 25;
+    const lpK = useMonoBass ? 1 - Math.exp((-2 * Math.PI * clamp(this.monoBassHz, 20, 500)) / sr) : 0;
+
+    let inL = 0;
+    let inR = 0;
+    let outL = 0;
+    let outR = 0;
+    let midPeak = 0;
+    let sidePeak = 0;
+
+    for (let i = 0; i < left.length; i++) {
+      const l = sanitizeSample(left[i]);
+      const r = sanitizeSample(right[i]);
+      if (Math.abs(l) > inL) inL = Math.abs(l);
+      if (Math.abs(r) > inR) inR = Math.abs(r);
+
+      let ol: number;
+      let or: number;
+      if (useMonoBass) {
+        this.lpL += lpK * (l - this.lpL);
+        this.lpR += lpK * (r - this.lpR);
+        const lowMono = (this.lpL + this.lpR) * 0.5 * midG;
+        const hiL = l - this.lpL;
+        const hiR = r - this.lpR;
+        const m = (hiL + hiR) * 0.5 * midG;
+        const s = (hiL - hiR) * 0.5 * sideG;
+        if (Math.abs(m) > midPeak) midPeak = Math.abs(m);
+        if (Math.abs(s) > sidePeak) sidePeak = Math.abs(s);
+        ol = (lowMono + m + s) * balL;
+        or = (lowMono + m - s) * balR;
+      } else {
+        const m = (l + r) * 0.5 * midG;
+        const s = (l - r) * 0.5 * sideG;
+        if (Math.abs(m) > midPeak) midPeak = Math.abs(m);
+        if (Math.abs(s) > sidePeak) sidePeak = Math.abs(s);
+        ol = (m + s) * balL;
+        or = (m - s) * balR;
+      }
+
+      left[i] = ol;
+      right[i] = or;
+      if (Math.abs(ol) > outL) outL = Math.abs(ol);
+      if (Math.abs(or) > outR) outR = Math.abs(or);
+    }
+
+    meter.inPeakL = inL;
+    meter.inPeakR = inR;
+    meter.outPeakL = outL;
+    meter.outPeakR = outR;
+    meter.fastEnv = midPeak;
+    meter.slowEnv = sidePeak;
+    meter.active = outL > 0.001 || outR > 0.001;
+  }
+}
+
+/** 15. Stereo Widener (Haas micro-delay + M/S spread + mono-safe HP side). */
+export class WidenerPlugin implements StereoNodeProcessor {
+  name = 'Widener';
+  latencyMs = 0;
+  private delayBuf: Float32Array;
+  private pos = 0;
+
+  constructor(
+    public amountPct: number = 40,
+    public haasMs: number = 9,
+    public sideGainDb: number = 0,
+    public mixPct: number = 70,
+    sr: number = SAMPLE_RATE,
+  ) {
+    const cap = Math.max(256, Math.ceil(sr * 0.06));
+    this.delayBuf = new Float32Array(cap);
+  }
+
+  updateParams(amountPct: number, haasMs: number, sideGainDb: number, mixPct: number): void {
+    this.amountPct = amountPct;
+    this.haasMs = haasMs;
+    this.sideGainDb = sideGainDb;
+    this.mixPct = mixPct;
+  }
+
+  processStereo(left: Float32Array, right: Float32Array, sr: number, meter: NodeMeterState): void {
+    const n = this.delayBuf.length;
+    const dSamples = (clamp(this.haasMs, 0.5, 35) * sr) / 1000;
+    const spread = clamp(this.amountPct / 100, 0, 1.5);
+    const sideBoost = toLinear(this.sideGainDb);
+    const mix = clamp(this.mixPct / 100, 0, 1);
+
+    let inL = 0;
+    let inR = 0;
+    let outL = 0;
+    let outR = 0;
+
+    for (let i = 0; i < left.length; i++) {
+      const l = sanitizeSample(left[i]);
+      const r = sanitizeSample(right[i]);
+      if (Math.abs(l) > inL) inL = Math.abs(l);
+      if (Math.abs(r) > inR) inR = Math.abs(r);
+
+      const delayedR = readDelayLinear(this.delayBuf, this.pos, dSamples);
+      this.delayBuf[this.pos] = r;
+      this.pos = (this.pos + 1) % n;
+
+      const m = (l + delayedR) * 0.5;
+      const s = (l - delayedR) * 0.5 * (1 + spread) * sideBoost;
+      const wetL = m + s;
+      const wetR = m - s;
+
+      const ol = l * (1 - mix) + wetL * mix;
+      const or = r * (1 - mix) + wetR * mix;
+      left[i] = ol;
+      right[i] = or;
+      if (Math.abs(ol) > outL) outL = Math.abs(ol);
+      if (Math.abs(or) > outR) outR = Math.abs(or);
+    }
+
+    meter.inPeakL = inL;
+    meter.inPeakR = inR;
+    meter.outPeakL = outL;
+    meter.outPeakR = outR;
+    meter.active = outL > 0.001 || outR > 0.001;
+  }
+}
+

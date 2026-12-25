@@ -5,15 +5,20 @@
 import { SAMPLE_RATE } from './dsp';
 import { cloneEq, defaultEq, EqConfig, EqProcessor } from './eq';
 import {
+  ChorusPlugin,
   CompressorPlugin,
   DeEsser,
   emptyNodeMeter,
+  FlangerPlugin,
   GainPlugin,
   Limiter,
   NodeMeterState,
   NoiseSuppressor,
+  PhaserPlugin,
+  StereoImagerPlugin,
   StereoNodeProcessor,
   Transient,
+  WidenerPlugin,
 } from './plugins';
 
 export type FxNodeKind =
@@ -23,7 +28,12 @@ export type FxNodeKind =
   | 'compressor'
   | 'limiter'
   | 'transient'
-  | 'eq';
+  | 'eq'
+  | 'chorus'
+  | 'flanger'
+  | 'phaser'
+  | 'stereo_imager'
+  | 'widener';
 
 export type ParamTier = 'beginner' | 'intermediate' | 'advanced';
 
@@ -60,7 +70,7 @@ export interface FxNode {
   eq?: EqConfig;
 }
 
-export const ALL_FX_KINDS: FxNodeKind[] = [
+export const CORE_FX_KINDS: FxNodeKind[] = [
   'noise_suppression',
   'gain',
   'de_esser',
@@ -68,6 +78,15 @@ export const ALL_FX_KINDS: FxNodeKind[] = [
   'limiter',
   'transient',
   'eq',
+];
+
+export const ALL_FX_KINDS: FxNodeKind[] = [
+  ...CORE_FX_KINDS,
+  'chorus',
+  'flanger',
+  'phaser',
+  'stereo_imager',
+  'widener',
 ];
 
 export const FX_NODE_META: Record<FxNodeKind, FxNodeMeta> = {
@@ -517,6 +536,381 @@ export const FX_NODE_META: Record<FxNodeKind, FxNodeMeta> = {
     latencyNote: '0.0 ms added delay (minimum-phase RBJ biquad filters)',
     params: [],
   },
+  chorus: {
+    kind: 'chorus',
+    name: 'CHORUS',
+    shortName: 'CHORUS',
+    description: 'Lush stereo doubling using gently modulated delay lines for richer vocals and instruments.',
+    dspLatencyMs: 0,
+    latencyNote: '0.0 ms added delay (dual-phase modulated stereo delay)',
+    params: [
+      {
+        key: 'mix',
+        label: 'MIX',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 35,
+        description: 'Blends between the dry signal (0%) and full stereo chorus voices (100%).',
+      },
+      {
+        key: 'rate',
+        label: 'RATE',
+        unit: 'Hz',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0.1,
+        max: 6,
+        step: 0.05,
+        defaultValue: 0.85,
+        description: 'Speed of the LFO pitch shimmer modulation.',
+      },
+      {
+        key: 'depth',
+        label: 'DEPTH',
+        unit: 'ms',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0.5,
+        max: 15,
+        step: 0.1,
+        defaultValue: 4.5,
+        description: 'Intensity of the modulated pitch detune sweep.',
+      },
+      {
+        key: 'delay',
+        label: 'DELAY',
+        unit: 'ms',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: 5,
+        max: 40,
+        step: 0.5,
+        defaultValue: 14,
+        description: 'Base offset time between the dry voice and chorus voices.',
+      },
+      {
+        key: 'spread',
+        label: 'STEREO SPREAD',
+        unit: '%',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 100,
+        description: 'Phase offset between left and right modulation for wider motion.',
+      },
+      {
+        key: 'feedback',
+        label: 'FEEDBACK',
+        unit: '%',
+        tier: 'advanced',
+        kind: 'slider',
+        min: -50,
+        max: 50,
+        step: 1,
+        defaultValue: 15,
+        description: 'Feeds chorus output back into the delay lines for thicker shimmer.',
+      },
+    ],
+  },
+  flanger: {
+    kind: 'flanger',
+    name: 'FLANGER',
+    shortName: 'FLANGER',
+    description: 'Sweeping jet-like comb filtering created by ultra-short modulated stereo delays.',
+    dspLatencyMs: 0,
+    latencyNote: '0.0 ms added delay (short modulated comb delay line)',
+    params: [
+      {
+        key: 'mix',
+        label: 'MIX',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 45,
+        description: 'Balance between dry audio and the swept flanger comb notches.',
+      },
+      {
+        key: 'rate',
+        label: 'RATE',
+        unit: 'Hz',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0.05,
+        max: 5,
+        step: 0.05,
+        defaultValue: 0.35,
+        description: 'Speed of the sweeping flange motion.',
+      },
+      {
+        key: 'depth',
+        label: 'DEPTH',
+        unit: 'ms',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0.2,
+        max: 6,
+        step: 0.1,
+        defaultValue: 2.4,
+        description: 'Sweep width across the comb-filter harmonics.',
+      },
+      {
+        key: 'feedback',
+        label: 'FEEDBACK',
+        unit: '%',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: -85,
+        max: 85,
+        step: 1,
+        defaultValue: 45,
+        description: 'Resonance intensity. Negative values produce a hollow inverted sweep.',
+      },
+      {
+        key: 'delay',
+        label: 'DELAY',
+        unit: 'ms',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: 0.5,
+        max: 10,
+        step: 0.1,
+        defaultValue: 2.8,
+        description: 'Center delay time that sets the tonal character of the comb sweep.',
+      },
+      {
+        key: 'spread',
+        label: 'STEREO SPREAD',
+        unit: '%',
+        tier: 'advanced',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 65,
+        description: 'Separates left and right LFO phase for stereo swirling movement.',
+      },
+    ],
+  },
+  phaser: {
+    kind: 'phaser',
+    name: 'PHASER',
+    shortName: 'PHASER',
+    description: 'Smooth swirling phase notches swept across the spectrum via cascaded allpass stages.',
+    dspLatencyMs: 0,
+    latencyNote: '0.0 ms added delay (cascaded first-order allpass network)',
+    params: [
+      {
+        key: 'mix',
+        label: 'MIX',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 50,
+        description: 'Mixes dry audio with the phase-shifted signal to create notch cancellation.',
+      },
+      {
+        key: 'rate',
+        label: 'RATE',
+        unit: 'Hz',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0.05,
+        max: 6,
+        step: 0.05,
+        defaultValue: 0.5,
+        description: 'Sweep speed of the moving phase notches.',
+      },
+      {
+        key: 'depth',
+        label: 'DEPTH',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 70,
+        description: 'How far the allpass notches travel across the frequency range.',
+      },
+      {
+        key: 'baseFreq',
+        label: 'BASE FREQ',
+        unit: 'Hz',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: 150,
+        max: 3000,
+        step: 10,
+        defaultValue: 650,
+        log: true,
+        description: 'Anchor frequency for the sweeping phaser center.',
+      },
+      {
+        key: 'feedback',
+        label: 'FEEDBACK',
+        unit: '%',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: -80,
+        max: 80,
+        step: 1,
+        defaultValue: 35,
+        description: 'Emphasizes the peaks around each notch for a stronger vocal swoosh.',
+      },
+      {
+        key: 'stages',
+        label: 'STAGES',
+        unit: '',
+        tier: 'advanced',
+        kind: 'slider',
+        min: 2,
+        max: 6,
+        step: 2,
+        defaultValue: 4,
+        description: 'Number of cascaded allpass stages (2 = subtle, 4 = classic, 6 = deep).',
+      },
+    ],
+  },
+  stereo_imager: {
+    kind: 'stereo_imager',
+    name: 'STEREO IMAGER',
+    shortName: 'ST. IMAGER',
+    description: 'Precision Mid/Side width control, balance, and mono-bass anchor for clean stereo mixes.',
+    dspLatencyMs: 0,
+    latencyNote: '0.0 ms added delay (zero-latency Mid/Side matrix)',
+    params: [
+      {
+        key: 'width',
+        label: 'WIDTH',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 200,
+        step: 1,
+        defaultValue: 125,
+        description: '0% collapses to mono, 100% is neutral stereo, and 200% doubles side energy.',
+      },
+      {
+        key: 'monoBass',
+        label: 'MONO BASS',
+        unit: 'Hz',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 20,
+        max: 400,
+        step: 5,
+        defaultValue: 120,
+        description: 'Centers low frequencies below this cutoff so bass stays tight and punchy.',
+      },
+      {
+        key: 'balance',
+        label: 'BALANCE',
+        unit: '',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: -1,
+        max: 1,
+        step: 0.01,
+        defaultValue: 0,
+        description: 'Tilts the stereo field gently toward the left or right channel.',
+      },
+      {
+        key: 'midGain',
+        label: 'MID GAIN',
+        unit: 'dB',
+        tier: 'advanced',
+        kind: 'slider',
+        min: -12,
+        max: 12,
+        step: 0.1,
+        defaultValue: 0,
+        description: 'Adjusts the centered (mono) portion of the mix independently.',
+      },
+      {
+        key: 'sideGain',
+        label: 'SIDE GAIN',
+        unit: 'dB',
+        tier: 'advanced',
+        kind: 'slider',
+        min: -12,
+        max: 12,
+        step: 0.1,
+        defaultValue: 0,
+        description: 'Adjusts the stereo side difference energy independently.',
+      },
+    ],
+  },
+  widener: {
+    kind: 'widener',
+    name: 'WIDENER',
+    shortName: 'WIDENER',
+    description: 'Expands mono or narrow sources into a wide spacious image using Haas micro-delay.',
+    dspLatencyMs: 0,
+    latencyNote: '0.0 ms added delay (micro-delay Haas stereo spreader)',
+    params: [
+      {
+        key: 'amount',
+        label: 'WIDTH',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 150,
+        step: 1,
+        defaultValue: 40,
+        description: 'Expands perceived left-to-right stereo spaciousness.',
+      },
+      {
+        key: 'mix',
+        label: 'MIX',
+        unit: '%',
+        tier: 'beginner',
+        kind: 'slider',
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 70,
+        description: 'Blends between dry original signal and widened stereo output.',
+      },
+      {
+        key: 'haasMs',
+        label: 'HAAS DELAY',
+        unit: 'ms',
+        tier: 'intermediate',
+        kind: 'slider',
+        min: 1,
+        max: 30,
+        step: 0.5,
+        defaultValue: 9,
+        description: 'Micro-delay on the right channel creating natural psychoacoustic width.',
+      },
+      {
+        key: 'sideGain',
+        label: 'SIDE BOOST',
+        unit: 'dB',
+        tier: 'advanced',
+        kind: 'slider',
+        min: -12,
+        max: 12,
+        step: 0.1,
+        defaultValue: 0,
+        description: 'Extra gain trim applied only to the widened side channel.',
+      },
+    ],
+  },
 };
 
 export function createNode(kind: FxNodeKind, id?: string): FxNode {
@@ -541,7 +935,7 @@ export function createNode(kind: FxNodeKind, id?: string): FxNode {
 }
 
 export function defaultFxNodes(): FxNode[] {
-  return ALL_FX_KINDS.map((kind, i) => createNode(kind, `${kind}_${i}`));
+  return CORE_FX_KINDS.map((kind, i) => createNode(kind, `${kind}_${i}`));
 }
 
 export function cloneFxNode(node: FxNode, targetId?: string): FxNode {
@@ -622,6 +1016,45 @@ function buildProcessor(node: FxNode, sr: number): StereoNodeProcessor | null {
       return new Limiter(p.ceiling ?? -2.5, p.release ?? 50, p.attack ?? 0.5);
     case 'transient':
       return new Transient(p.attack ?? 0, p.sustain ?? 0, p.mix ?? 100, p.sensitivity ?? 6);
+    case 'chorus':
+      return new ChorusPlugin(
+        p.rate ?? 0.85,
+        p.depth ?? 4.5,
+        p.delay ?? 14,
+        p.feedback ?? 15,
+        p.spread ?? 100,
+        p.mix ?? 35,
+        sr,
+      );
+    case 'flanger':
+      return new FlangerPlugin(
+        p.rate ?? 0.35,
+        p.depth ?? 2.4,
+        p.delay ?? 2.8,
+        p.feedback ?? 45,
+        p.spread ?? 65,
+        p.mix ?? 45,
+        sr,
+      );
+    case 'phaser':
+      return new PhaserPlugin(
+        p.rate ?? 0.5,
+        p.depth ?? 70,
+        p.baseFreq ?? 650,
+        p.feedback ?? 35,
+        p.stages ?? 4,
+        p.mix ?? 50,
+      );
+    case 'stereo_imager':
+      return new StereoImagerPlugin(
+        p.width ?? 125,
+        p.midGain ?? 0,
+        p.sideGain ?? 0,
+        p.balance ?? 0,
+        p.monoBass ?? 120,
+      );
+    case 'widener':
+      return new WidenerPlugin(p.amount ?? 40, p.haasMs ?? 9, p.sideGain ?? 0, p.mix ?? 70, sr);
     case 'eq':
       return null;
   }
@@ -680,6 +1113,53 @@ function updateProcessorInPlace(proc: StereoNodeProcessor, node: FxNode, sr: num
         p.sustain ?? 0,
         p.mix ?? 100,
         p.sensitivity ?? 6,
+      );
+      break;
+    case 'chorus':
+      (proc as ChorusPlugin).updateParams(
+        p.rate ?? 0.85,
+        p.depth ?? 4.5,
+        p.delay ?? 14,
+        p.feedback ?? 15,
+        p.spread ?? 100,
+        p.mix ?? 35,
+      );
+      break;
+    case 'flanger':
+      (proc as FlangerPlugin).updateParams(
+        p.rate ?? 0.35,
+        p.depth ?? 2.4,
+        p.delay ?? 2.8,
+        p.feedback ?? 45,
+        p.spread ?? 65,
+        p.mix ?? 45,
+      );
+      break;
+    case 'phaser':
+      (proc as PhaserPlugin).updateParams(
+        p.rate ?? 0.5,
+        p.depth ?? 70,
+        p.baseFreq ?? 650,
+        p.feedback ?? 35,
+        p.stages ?? 4,
+        p.mix ?? 50,
+      );
+      break;
+    case 'stereo_imager':
+      (proc as StereoImagerPlugin).updateParams(
+        p.width ?? 125,
+        p.midGain ?? 0,
+        p.sideGain ?? 0,
+        p.balance ?? 0,
+        p.monoBass ?? 120,
+      );
+      break;
+    case 'widener':
+      (proc as WidenerPlugin).updateParams(
+        p.amount ?? 40,
+        p.haasMs ?? 9,
+        p.sideGain ?? 0,
+        p.mix ?? 70,
       );
       break;
     case 'eq':

@@ -663,3 +663,308 @@ export const TransientViz: React.FC<TransientVizProps> = React.memo(({ node, met
   );
 });
 TransientViz.displayName = 'TransientViz';
+
+/* ─── Chorus Visualizer (dual-phase stereo LFO shimmer) ─── */
+export const ChorusViz: React.FC<{ node: FxNode; meter?: NodeMeterState }> = React.memo(
+  ({ node, meter }) => {
+    const m = meter ?? emptyNodeMeter();
+    const rate = node.params.rate ?? 0.85;
+    const depth = node.params.depth ?? 4.5;
+    const delay = node.params.delay ?? 14;
+    const spread = node.params.spread ?? 100;
+    const mix = node.params.mix ?? 35;
+    const phaseRad = (spread / 100) * Math.PI * 0.5;
+    const amp = clamp((depth / 15) * 44, 6, 46);
+    const cycles = clamp(1.2 + rate * 0.6, 1.2, 4.2);
+
+    const ptsL: string[] = [];
+    const ptsR: string[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const x = t * 280;
+      const yL = 70 - Math.sin(t * Math.PI * 2 * cycles) * amp;
+      const yR = 70 - Math.sin(t * Math.PI * 2 * cycles + phaseRad) * amp;
+      ptsL.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${yL.toFixed(1)}`);
+      ptsR.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${yR.toFixed(1)}`);
+    }
+
+    return (
+      <div className="viz-card">
+        <div className="viz-title">
+          <span>CHORUS LFO</span>
+          <span className="viz-badge">{mix.toFixed(0)}% WET</span>
+        </div>
+        <svg viewBox="0 0 280 140" className="viz-svg">
+          <line x1="0" y1="70" x2="280" y2="70" stroke="var(--chart-zero)" strokeDasharray="3 3" />
+          <line x1="0" y1="35" x2="280" y2="35" stroke="var(--chart-grid)" />
+          <line x1="0" y1="105" x2="280" y2="105" stroke="var(--chart-grid)" />
+          <path d={ptsR.join(' ')} fill="none" stroke="var(--amber)" strokeWidth="1.8" strokeOpacity="0.82" />
+          <path d={ptsL.join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+        </svg>
+        <div className="viz-metrics">
+          <div className="viz-kv">
+            <span>RATE</span>
+            <strong>{rate.toFixed(2)} Hz</strong>
+          </div>
+          <div className="viz-kv">
+            <span>DELAY</span>
+            <strong>{delay.toFixed(1)} ms</strong>
+          </div>
+          <div className="viz-kv">
+            <span>SPREAD</span>
+            <strong>{Math.round(spread)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>OUT</span>
+            <strong>{m.outPeakL > 0.0001 || m.outPeakR > 0.0001 ? `${toDb(Math.max(m.outPeakL, m.outPeakR)).toFixed(1)} dB` : '-∞'}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+ChorusViz.displayName = 'ChorusViz';
+
+/* ─── Flanger Visualizer (swept comb-filter response) ─── */
+export const FlangerViz: React.FC<{ node: FxNode; meter?: NodeMeterState }> = React.memo(
+  ({ node, meter }) => {
+    const m = meter ?? emptyNodeMeter();
+    const rate = node.params.rate ?? 0.35;
+    const depth = node.params.depth ?? 2.4;
+    const delay = node.params.delay ?? 2.8;
+    const feedback = node.params.feedback ?? 45;
+    const mix = node.params.mix ?? 45;
+    const notches = clamp(2.5 + delay * 0.9, 2.5, 9.5);
+    const resAmp = clamp(16 + Math.abs(feedback) * 0.42, 16, 52);
+
+    const path: string[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const t = i / 80;
+      const x = t * 280;
+      const comb = Math.cos(t * Math.PI * 2 * notches);
+      const y = 74 - comb * resAmp * clamp(depth / 3, 0.35, 1.15);
+      path.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${clamp(y, 12, 128).toFixed(1)}`);
+    }
+
+    return (
+      <div className="viz-card">
+        <div className="viz-title">
+          <span>COMB SWEEP</span>
+          <span className="viz-badge">{mix.toFixed(0)}% WET</span>
+        </div>
+        <svg viewBox="0 0 280 140" className="viz-svg">
+          <line x1="0" y1="74" x2="280" y2="74" stroke="var(--chart-zero)" strokeDasharray="3 3" />
+          <line x1="70" y1="0" x2="70" y2="140" stroke="var(--chart-grid)" />
+          <line x1="140" y1="0" x2="140" y2="140" stroke="var(--chart-grid)" />
+          <line x1="210" y1="0" x2="210" y2="140" stroke="var(--chart-grid)" />
+          <path d={path.join(' ')} fill="none" stroke="var(--chart-curve-end)" strokeWidth="2.1" />
+        </svg>
+        <div className="viz-metrics">
+          <div className="viz-kv">
+            <span>RATE</span>
+            <strong>{rate.toFixed(2)} Hz</strong>
+          </div>
+          <div className="viz-kv">
+            <span>FEEDBACK</span>
+            <strong>{Math.round(feedback)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>DEPTH</span>
+            <strong>{depth.toFixed(1)} ms</strong>
+          </div>
+          <div className="viz-kv">
+            <span>OUT</span>
+            <strong>{m.outPeakL > 0.0001 || m.outPeakR > 0.0001 ? `${toDb(Math.max(m.outPeakL, m.outPeakR)).toFixed(1)} dB` : '-∞'}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+FlangerViz.displayName = 'FlangerViz';
+
+/* ─── Phaser Visualizer (cascaded allpass notch sweep) ─── */
+export const PhaserViz: React.FC<{ node: FxNode; meter?: NodeMeterState }> = React.memo(
+  ({ node, meter }) => {
+    const m = meter ?? emptyNodeMeter();
+    const rate = node.params.rate ?? 0.5;
+    const depth = node.params.depth ?? 70;
+    const baseFreq = node.params.baseFreq ?? 650;
+    const stages = Math.round(clamp(node.params.stages ?? 4, 2, 6));
+    const mix = node.params.mix ?? 50;
+    const notchCount = Math.max(1, Math.round(stages / 2));
+
+    const path: string[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const t = i / 80;
+      const x = t * 280;
+      let dip = 0;
+      for (let n = 0; n < notchCount; n++) {
+        const center = 0.22 + (n + 0.5) * (0.56 / notchCount) + (depth - 50) * 0.0018;
+        const d = (t - center) / 0.055;
+        dip += Math.exp(-d * d);
+      }
+      const y = 34 + dip * (22 + (mix / 100) * 58);
+      path.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${clamp(y, 16, 128).toFixed(1)}`);
+    }
+
+    return (
+      <div className="viz-card">
+        <div className="viz-title">
+          <span>ALLPASS NOTCHES</span>
+          <span className="viz-badge">{stages} STG</span>
+        </div>
+        <svg viewBox="0 0 280 140" className="viz-svg">
+          <line x1="0" y1="34" x2="280" y2="34" stroke="var(--chart-zero)" strokeDasharray="3 3" />
+          <line x1="0" y1="74" x2="280" y2="74" stroke="var(--chart-grid)" />
+          <line x1="0" y1="114" x2="280" y2="114" stroke="var(--chart-grid)" />
+          <path d={path.join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+        </svg>
+        <div className="viz-metrics">
+          <div className="viz-kv">
+            <span>BASE</span>
+            <strong>{Math.round(baseFreq)} Hz</strong>
+          </div>
+          <div className="viz-kv">
+            <span>RATE</span>
+            <strong>{rate.toFixed(2)} Hz</strong>
+          </div>
+          <div className="viz-kv">
+            <span>DEPTH</span>
+            <strong>{Math.round(depth)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>OUT</span>
+            <strong>{m.outPeakL > 0.0001 || m.outPeakR > 0.0001 ? `${toDb(Math.max(m.outPeakL, m.outPeakR)).toFixed(1)} dB` : '-∞'}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+PhaserViz.displayName = 'PhaserViz';
+
+/* ─── Stereo Imager Visualizer (Mid/Side vector field) ─── */
+export const StereoImagerViz: React.FC<{ node: FxNode; meter?: NodeMeterState }> = React.memo(
+  ({ node, meter }) => {
+    const m = meter ?? emptyNodeMeter();
+    const width = node.params.width ?? 125;
+    const monoBass = node.params.monoBass ?? 120;
+    const balance = node.params.balance ?? 0;
+    const halfSpread = clamp((width / 200) * 108, 6, 110);
+    const tilt = clamp(balance * 34, -34, 34);
+    const midLevel = clamp(m.fastEnv, 0, 1);
+    const sideLevel = clamp(m.slowEnv, 0, 1);
+
+    return (
+      <div className="viz-card">
+        <div className="viz-title">
+          <span>MID / SIDE FIELD</span>
+          <span className="viz-badge">{Math.round(width)}%</span>
+        </div>
+        <svg viewBox="0 0 280 140" className="viz-svg">
+          <line x1="140" y1="16" x2="140" y2="128" stroke="var(--chart-zero)" strokeDasharray="3 3" />
+          <line x1="18" y1="128" x2="262" y2="128" stroke="var(--chart-grid)" />
+          <polygon
+            points={`140,128 ${140 - halfSpread + tilt},${28} ${140 + halfSpread + tilt},${28}`}
+            fill="var(--accent-soft)"
+            stroke="var(--accent)"
+            strokeWidth="1.8"
+          />
+          <rect x="134" y={128 - midLevel * 92} width="12" height={midLevel * 92} rx="3" fill="var(--chart-curve-end)" opacity="0.72" />
+          <line
+            x1={140 - sideLevel * halfSpread + tilt}
+            y1="78"
+            x2={140 + sideLevel * halfSpread + tilt}
+            y2="78"
+            stroke="var(--amber)"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <text x="16" y="24" fill="var(--chart-axis)" fontSize="10">L</text>
+          <text x="136" y="13" fill="var(--chart-axis)" fontSize="10">M</text>
+          <text x="256" y="24" fill="var(--chart-axis)" fontSize="10">R</text>
+        </svg>
+        <div className="viz-metrics">
+          <div className="viz-kv">
+            <span>WIDTH</span>
+            <strong>{Math.round(width)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>MONO BASS</span>
+            <strong>{Math.round(monoBass)} Hz</strong>
+          </div>
+          <div className="viz-kv">
+            <span>MID</span>
+            <strong>{midLevel > 0.0001 ? `${toDb(midLevel).toFixed(1)}` : '-∞'}</strong>
+          </div>
+          <div className="viz-kv">
+            <span>SIDE</span>
+            <strong>{sideLevel > 0.0001 ? `${toDb(sideLevel).toFixed(1)}` : '-∞'}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+StereoImagerViz.displayName = 'StereoImagerViz';
+
+/* ─── Widener Visualizer (Haas stereo arc & mono safety) ─── */
+export const WidenerViz: React.FC<{ node: FxNode; meter?: NodeMeterState }> = React.memo(
+  ({ node, meter }) => {
+    const m = meter ?? emptyNodeMeter();
+    const amount = node.params.amount ?? 40;
+    const haasMs = node.params.haasMs ?? 9;
+    const mix = node.params.mix ?? 70;
+    const arcSpread = clamp((amount / 150) * 112, 8, 114);
+    const liveR = clamp(Math.max(m.outPeakL, m.outPeakR), 0, 1);
+
+    return (
+      <div className="viz-card">
+        <div className="viz-title">
+          <span>HAAS SPREAD</span>
+          <span className="viz-badge">{Math.round(amount)}%</span>
+        </div>
+        <svg viewBox="0 0 280 140" className="viz-svg">
+          <path
+            d={`M ${140 - arcSpread} 118 A ${arcSpread} ${arcSpread * 0.72} 0 0 1 ${140 + arcSpread} 118`}
+            fill="none"
+            stroke="var(--chart-grid)"
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${140 - arcSpread * (mix / 100)} 118 A ${arcSpread * (mix / 100)} ${arcSpread * 0.72 * (mix / 100)} 0 0 1 ${140 + arcSpread * (mix / 100)} 118`}
+            fill="var(--accent-soft)"
+            stroke="var(--accent)"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <circle cx="140" cy="118" r={5 + liveR * 9} fill="var(--chart-curve-end)" opacity="0.85" />
+          <text x="16" y="132" fill="var(--chart-axis)" fontSize="10">L (0ms)</text>
+          <text x="206" y="132" fill="var(--chart-axis)" fontSize="10">R (+{haasMs.toFixed(1)}ms)</text>
+        </svg>
+        <div className="viz-metrics">
+          <div className="viz-kv">
+            <span>WIDTH</span>
+            <strong>{Math.round(amount)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>HAAS</span>
+            <strong>{haasMs.toFixed(1)} ms</strong>
+          </div>
+          <div className="viz-kv">
+            <span>MIX</span>
+            <strong>{Math.round(mix)}%</strong>
+          </div>
+          <div className="viz-kv">
+            <span>OUT</span>
+            <strong>{liveR > 0.0001 ? `${toDb(liveR).toFixed(1)} dB` : '-∞'}</strong>
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+WidenerViz.displayName = 'WidenerViz';
+

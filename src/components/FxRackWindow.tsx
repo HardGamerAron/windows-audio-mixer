@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ALL_FX_KINDS,
   cloneFxNode,
   computeChainDspLatencyMs,
   createNode,
@@ -16,12 +15,17 @@ import { TranslationDict, useI18n } from '../i18n';
 import { EqEditorPanel } from './EqEditorPanel';
 import { FloatingWindow } from './FloatingWindow';
 import {
+  ChorusViz,
   CompressorViz,
   DeEsserViz,
+  FlangerViz,
   GainViz,
   LimiterViz,
   NoiseSuppressionViz,
+  PhaserViz,
+  StereoImagerViz,
   TransientViz,
+  WidenerViz,
 } from './FxVisualizers';
 import { RangeSlider } from './RangeSlider';
 
@@ -30,6 +34,112 @@ const TIER_COLORS: Record<ParamTier, string> = {
   intermediate: 'var(--tier-intermediate)',
   advanced: 'var(--tier-advanced)',
 };
+
+interface DspCatalogEntry {
+  kind: FxNodeKind;
+  keywords: string;
+}
+
+interface DspCatalogGroup {
+  id: string;
+  label: string;
+  items: DspCatalogEntry[];
+}
+
+const DSP_CATALOG_GROUPS: DspCatalogGroup[] = [
+  {
+    id: 'utility',
+    label: 'UTILITY',
+    items: [
+      {
+        kind: 'noise_suppression',
+        keywords: 'noise fan typing hum background hiss gate cleanup voice',
+      },
+      {
+        kind: 'gain',
+        keywords: 'volume level pan balance stereo mono phase polarity boost trim',
+      },
+    ],
+  },
+  {
+    id: 'dynamics',
+    label: 'DYNAMICS',
+    items: [
+      {
+        kind: 'compressor',
+        keywords: 'even volume loud quiet dynamics vocal punch ratio threshold',
+      },
+      {
+        kind: 'limiter',
+        keywords: 'ceiling clip distortion loud peak safety brickwall',
+      },
+      {
+        kind: 'de_esser',
+        keywords: 'harsh s sh sibilance t essay soften treble vocal',
+      },
+      {
+        kind: 'transient',
+        keywords: 'attack sustain sharp soft punch snap onset word body',
+      },
+    ],
+  },
+  {
+    id: 'eq_filter',
+    label: 'EQ & FILTER',
+    items: [
+      {
+        kind: 'eq',
+        keywords: 'equalizer bass mid treble tone filter bell shelf highpass lowpass',
+      },
+    ],
+  },
+  {
+    id: 'modulation',
+    label: 'MODULATION',
+    items: [
+      {
+        kind: 'chorus',
+        keywords: 'thicken detune shimmer double voice lfo wide lush',
+      },
+      {
+        kind: 'flanger',
+        keywords: 'jet plane whoosh sweep comb metallic feedback lfo',
+      },
+      {
+        kind: 'phaser',
+        keywords: 'swirl sweep allpass notch phase filter space lfo',
+      },
+    ],
+  },
+  {
+    id: 'stereo_space',
+    label: 'STEREO & SPACE',
+    items: [
+      {
+        kind: 'stereo_imager',
+        keywords: 'mid side width mono bass balance image spread field',
+      },
+      {
+        kind: 'widener',
+        keywords: 'haas wide stereo spread space delay dimension bigger',
+      },
+    ],
+  },
+];
+
+function formatNodeCardTitle(raw: string): string {
+  // Keep non-Latin scripts untouched (CJK, etc.) and keep short acronyms uppercase
+  if (/[^\u0000-\u024f\s\-/&()]/.test(raw)) return raw;
+  return raw
+    .split(/(\s|-)/)
+    .map((part) => {
+      if (!part || /^[\s-]$/.test(part)) return part;
+      const upper = part.toUpperCase();
+      if (['EQ', 'FX', 'DSP', 'LFO', 'M/S'].includes(upper)) return upper;
+      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+    })
+    .join('');
+}
 
 function formatParamValue(
   def: FxParamDef,
@@ -126,6 +236,7 @@ export const FxRackWindow: React.FC<FxRackWindowProps> = ({
 }) => {
   const { t } = useI18n();
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [dspSearch, setDspSearch] = useState('');
   const [showCopyMenu, setShowCopyMenu] = useState(false);
   const [copiedSingleNode, setCopiedSingleNode] = useState<FxNode | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -136,17 +247,32 @@ export const FxRackWindow: React.FC<FxRackWindowProps> = ({
     advanced: true,
   });
   const [showTransientDisplay, setShowTransientDisplay] = useState(true);
-  const addWrapRef = useRef<HTMLDivElement | null>(null);
+  const addBtnRef = useRef<HTMLButtonElement | null>(null);
+  const addPanelRef = useRef<HTMLDivElement | null>(null);
+  const dspSearchRef = useRef<HTMLInputElement | null>(null);
   const copyWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (showAddMenu) {
+      setDspSearch('');
+      const raf = requestAnimationFrame(() => dspSearchRef.current?.focus());
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [showAddMenu]);
 
   useEffect(() => {
     if (!showAddMenu && !showCopyMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (showAddMenu && addWrapRef.current && !addWrapRef.current.contains(t)) {
+      const target = e.target as Node;
+      if (
+        showAddMenu &&
+        addPanelRef.current &&
+        !addPanelRef.current.contains(target) &&
+        !(addBtnRef.current && addBtnRef.current.contains(target))
+      ) {
         setShowAddMenu(false);
       }
-      if (showCopyMenu && copyWrapRef.current && !copyWrapRef.current.contains(t)) {
+      if (showCopyMenu && copyWrapRef.current && !copyWrapRef.current.contains(target)) {
         setShowCopyMenu(false);
       }
     };
@@ -163,6 +289,29 @@ export const FxRackWindow: React.FC<FxRackWindowProps> = ({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showAddMenu, showCopyMenu]);
+
+  const activeNodeKinds = useMemo(() => new Set(nodes.map((n) => n.kind)), [nodes]);
+
+  const filteredCatalogGroups = useMemo(() => {
+    const q = dspSearch.trim().toLowerCase();
+    if (!q) return DSP_CATALOG_GROUPS;
+    return DSP_CATALOG_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        const loc = t.fxRack.nodes[item.kind];
+        const haystack = [
+          group.label,
+          item.kind,
+          item.keywords,
+          loc?.name ?? '',
+          loc?.description ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      }),
+    })).filter((g) => g.items.length > 0);
+  }, [dspSearch, t]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null;
   const meta = selectedNode ? FX_NODE_META[selectedNode.kind] : null;
@@ -512,30 +661,91 @@ export const FxRackWindow: React.FC<FxRackWindowProps> = ({
             })}
           </div>
 
-          <div className="rack-add-wrap" ref={addWrapRef}>
-            {showAddMenu && (
-              <div className="rack-add-menu">
-                {ALL_FX_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="rack-add-option"
-                    onClick={() => addNode(kind)}
-                  >
-                    + {t.fxRack.nodes[kind].name}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="rack-add-wrap">
             <button
+              ref={addBtnRef}
               type="button"
-              className="rack-add-btn"
+              className={`rack-add-btn${showAddMenu ? ' open' : ''}`}
               onClick={() => setShowAddMenu((v) => !v)}
+              aria-expanded={showAddMenu}
             >
               {t.fxRack.addNode}
             </button>
           </div>
         </aside>
+
+        {showAddMenu && (
+          <div className="dsp-picker-panel" ref={addPanelRef} role="dialog" aria-label="Add DSP Node">
+            <div className="dsp-picker-header">
+              <div className="dsp-picker-title-row">
+                <span className="dsp-picker-title">ADD DSP NODE</span>
+                <button
+                  type="button"
+                  className="dsp-picker-close"
+                  onClick={() => setShowAddMenu(false)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="dsp-picker-search-wrap">
+                <input
+                  ref={dspSearchRef}
+                  type="text"
+                  className="dsp-picker-search"
+                  value={dspSearch}
+                  onChange={(e) => setDspSearch(e.target.value)}
+                  placeholder="Search nodes... (e.g. chorus, wide, hiss)"
+                />
+                {dspSearch && (
+                  <button
+                    type="button"
+                    className="dsp-picker-search-clear"
+                    onClick={() => setDspSearch('')}
+                    aria-label="Clear search"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="dsp-picker-scroll">
+              {filteredCatalogGroups.length === 0 ? (
+                <div className="dsp-picker-empty">
+                  No DSP nodes match &ldquo;{dspSearch}&rdquo;
+                </div>
+              ) : (
+                filteredCatalogGroups.map((group) => (
+                  <div key={group.id} className="dsp-picker-group">
+                    <div className="dsp-picker-category">{group.label}</div>
+                    <div className="dsp-picker-grid">
+                      {group.items.map((item) => {
+                        const loc = t.fxRack.nodes[item.kind];
+                        const isActive = activeNodeKinds.has(item.kind);
+                        return (
+                          <button
+                            key={item.kind}
+                            type="button"
+                            className={`dsp-node-card${isActive ? ' in-chain' : ''}`}
+                            onClick={() => addNode(item.kind)}
+                          >
+                            <div className="dsp-node-card-top">
+                              <span className="dsp-node-card-title">
+                                {formatNodeCardTitle(loc.name)}
+                              </span>
+                            </div>
+                            <div className="dsp-node-card-desc">{loc.description}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Right main node editor area */}
         <section className="rack-main">
@@ -638,6 +848,36 @@ export const FxRackWindow: React.FC<FxRackWindowProps> = ({
                       )}
                       {selectedNode.kind === 'limiter' && (
                         <LimiterViz
+                          node={selectedNode}
+                          meter={nodeMeters[selectedNode.id]}
+                        />
+                      )}
+                      {selectedNode.kind === 'chorus' && (
+                        <ChorusViz
+                          node={selectedNode}
+                          meter={nodeMeters[selectedNode.id]}
+                        />
+                      )}
+                      {selectedNode.kind === 'flanger' && (
+                        <FlangerViz
+                          node={selectedNode}
+                          meter={nodeMeters[selectedNode.id]}
+                        />
+                      )}
+                      {selectedNode.kind === 'phaser' && (
+                        <PhaserViz
+                          node={selectedNode}
+                          meter={nodeMeters[selectedNode.id]}
+                        />
+                      )}
+                      {selectedNode.kind === 'stereo_imager' && (
+                        <StereoImagerViz
+                          node={selectedNode}
+                          meter={nodeMeters[selectedNode.id]}
+                        />
+                      )}
+                      {selectedNode.kind === 'widener' && (
+                        <WidenerViz
                           node={selectedNode}
                           meter={nodeMeters[selectedNode.id]}
                         />

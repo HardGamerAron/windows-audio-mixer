@@ -7,9 +7,13 @@ import {
   DEFAULT_OUTPUT_ID,
   emptyStatus,
   EngineStatus,
+  getVirtualSourceBusId,
+  isVirtualInputId,
   listAudioDevices,
   MixerSetup,
   Route,
+  VIRTUAL_BUS_PREFIX,
+  VIRTUAL_INPUT_ID,
   VIRTUAL_OUTPUT_ID,
 } from './audio/audioEngine';
 import { toDb } from './audio/dsp';
@@ -180,6 +184,13 @@ export const App: React.FC = () => {
   const isDesktop = useMemo(() => isDesktopApp(), []);
   const [windowMaximized, setWindowMaximized] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [channelModal, setChannelModal] = useState<{
+    kind: 'input' | 'output';
+    mode: 'hardware' | 'virtual';
+    name: string;
+    deviceId: string;
+    outputBusId: string;
+  } | null>(null);
   const [minimizedToTray, setMinimizedToTray] = useState<boolean>(() => {
     const initial = loadAppSettings();
     return initial.startMinimizedToTray && initial.minimizeToTrayOnClose;
@@ -498,19 +509,102 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const addRoute = useCallback(() => {
-    setSetup((prev) => {
-      if (prev.routes.length >= 12) return prev;
-      const firstBusEntry = Object.entries(prev.buses)[0];
-      const targetBus = firstBusEntry
-        ? { id: firstBusEntry[0], label: firstBusEntry[1].label ?? firstBusEntry[0] }
-        : null;
-      return {
-        ...prev,
-        routes: [...prev.routes, createRoute(inputs, outputs, targetBus)],
-      };
-    });
-  }, [inputs, outputs]);
+  const openAddChannelModal = useCallback(
+    (kind: 'input' | 'output') => {
+      if (kind === 'input' && setupRef.current.routes.length >= 12) return;
+      if (kind === 'output' && Object.keys(setupRef.current.buses).length >= 8) return;
+      const busEntries = Object.entries(setupRef.current.buses);
+      const firstBusId = busEntries[0]?.[0] ?? '';
+      if (kind === 'input') {
+        const firstIn = inputs[0]?.id ?? DEFAULT_INPUT_ID;
+        setChannelModal({
+          kind: 'input',
+          mode: 'hardware',
+          name: '',
+          deviceId: firstIn,
+          outputBusId: firstBusId,
+        });
+      } else {
+        const firstOut = outputs[0]?.id ?? DEFAULT_OUTPUT_ID;
+        setChannelModal({
+          kind: 'output',
+          mode: 'hardware',
+          name: '',
+          deviceId: firstOut,
+          outputBusId: '',
+        });
+      }
+    },
+    [inputs, outputs],
+  );
+
+  const confirmAddChannel = useCallback(() => {
+    if (!channelModal) return;
+    if (channelModal.kind === 'input') {
+      setSetup((prev) => {
+        if (prev.routes.length >= 12) return prev;
+        const targetBus = channelModal.outputBusId && prev.buses[channelModal.outputBusId]
+          ? {
+              id: channelModal.outputBusId,
+              label: prev.buses[channelModal.outputBusId].label ?? channelModal.outputBusId,
+            }
+          : null;
+        const base = createRoute(inputs, outputs, targetBus);
+        const trimmedName = channelModal.name.trim();
+        if (channelModal.mode === 'virtual') {
+          const virtualIdx =
+            prev.routes.filter((r) => isVirtualInputId(r.inputId)).length + 1;
+          const srcBusId = getVirtualSourceBusId(channelModal.deviceId);
+          const validVirtualId =
+            srcBusId && prev.buses[srcBusId] ? channelModal.deviceId : VIRTUAL_INPUT_ID;
+          const defaultVirtualLabel = srcBusId && prev.buses[srcBusId]
+            ? `Virtual ← ${prev.buses[srcBusId].label ?? srcBusId}`
+            : `Virtual Input ${virtualIdx}`;
+          base.inputId = validVirtualId;
+          base.inputLabel = trimmedName || defaultVirtualLabel;
+        } else {
+          const dev = inputs.find((d) => d.id === channelModal.deviceId) ?? inputs[0];
+          base.inputId = dev?.id ?? DEFAULT_INPUT_ID;
+          base.inputLabel = trimmedName || dev?.label || 'Default Microphone';
+        }
+        return {
+          ...prev,
+          routes: [...prev.routes, base],
+        };
+      });
+    } else {
+      setSetup((prev) => {
+        const count = Object.keys(prev.buses).length;
+        if (count >= 8) return prev;
+        const newId = `bus_${Date.now().toString(36)}_${busCounter++}`;
+        const trimmedName = channelModal.name.trim();
+        const isVirtual = channelModal.mode === 'virtual';
+        const virtualIdx =
+          Object.values(prev.buses).filter((b) => b.deviceId === VIRTUAL_OUTPUT_ID).length + 1;
+        const newLabel =
+          trimmedName ||
+          (isVirtual ? `Virtual Output ${virtualIdx}` : tRef.current.mixer.outputTitle(count + 1));
+        const deviceId = isVirtual
+          ? VIRTUAL_OUTPUT_ID
+          : outputs.some((d) => d.id === channelModal.deviceId)
+            ? channelModal.deviceId
+            : outputs[0]?.id ?? DEFAULT_OUTPUT_ID;
+        const newBus = createBusEntry(newId, newLabel, deviceId);
+        const hadNoBuses = count === 0;
+        const nextRoutes = hadNoBuses
+          ? prev.routes.map((r) =>
+              !r.outputId ? { ...r, outputId: newId, outputLabel: newLabel } : r,
+            )
+          : prev.routes;
+        return {
+          ...prev,
+          routes: nextRoutes,
+          buses: { ...prev.buses, [newId]: newBus },
+        };
+      });
+    }
+    setChannelModal(null);
+  }, [channelModal, inputs, outputs]);
 
   const removeRoute = useCallback((routeId: string) => {
     setSetup((prev) => ({
@@ -519,28 +613,6 @@ export const App: React.FC = () => {
     }));
     setFxRackState((prev) => (prev?.routeId === routeId ? null : prev));
   }, []);
-
-  const addOutputBus = useCallback(() => {
-    setSetup((prev) => {
-      const count = Object.keys(prev.buses).length;
-      if (count >= 8) return prev;
-      const newId = `bus_${Date.now().toString(36)}_${busCounter++}`;
-      const newLabel = tRef.current.mixer.outputTitle(count + 1);
-      const defaultDev = outputs[0]?.id ?? DEFAULT_OUTPUT_ID;
-      const newBus = createBusEntry(newId, newLabel, defaultDev);
-      const hadNoBuses = count === 0;
-      const nextRoutes = hadNoBuses
-        ? prev.routes.map((r) =>
-            !r.outputId ? { ...r, outputId: newId, outputLabel: newLabel } : r,
-          )
-        : prev.routes;
-      return {
-        ...prev,
-        routes: nextRoutes,
-        buses: { ...prev.buses, [newId]: newBus },
-      };
-    });
-  }, [outputs]);
 
   const removeOutputBus = useCallback((busId: string) => {
     setSetup((prev) => {
@@ -552,13 +624,17 @@ export const App: React.FC = () => {
       const fallbackLabel = remainingEntries[0]
         ? remainingEntries[0][1].label ?? fallbackId
         : tRef.current.mixer.unassignedOutput;
+      const deletedFeedId = `${VIRTUAL_BUS_PREFIX}${busId}`;
 
       return {
         ...prev,
         buses: nextBuses,
-        routes: prev.routes.map((r) =>
-          r.outputId === busId ? { ...r, outputId: fallbackId, outputLabel: fallbackLabel } : r,
-        ),
+        routes: prev.routes.map((r) => ({
+          ...r,
+          outputId: r.outputId === busId ? fallbackId : r.outputId,
+          outputLabel: r.outputId === busId ? fallbackLabel : r.outputLabel,
+          inputId: r.inputId === deletedFeedId ? VIRTUAL_INPUT_ID : r.inputId,
+        })),
       };
     });
     setOutputEqTarget((prev) => (prev?.id === busId ? null : prev));
@@ -741,6 +817,7 @@ export const App: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setContextMenu(null);
+        setChannelModal(null);
         return;
       }
       const key = e.key.toLowerCase();
@@ -1310,7 +1387,7 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn"
                 disabled={setup.routes.length >= 12}
-                onClick={addRoute}
+                onClick={() => openAddChannelModal('input')}
                 title={t.mixer.addInputTip}
               >
                 {t.mixer.addInput}
@@ -1319,7 +1396,7 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn"
                 disabled={usedBuses.length >= 8}
-                onClick={addOutputBus}
+                onClick={() => openAddChannelModal('output')}
                 title={t.mixer.addOutputTip}
               >
                 {t.mixer.addOutput}
@@ -1340,7 +1417,11 @@ export const App: React.FC = () => {
                   <div className="empty-strip-placeholder">
                     <span className="strong">{t.mixer.noInputsTitle}</span>
                     <span className="weak">{t.mixer.noInputsDesc}</span>
-                    <button type="button" className="btn primary" onClick={addRoute}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => openAddChannelModal('input')}
+                    >
                       {t.mixer.addInput}
                     </button>
                   </div>
@@ -1367,7 +1448,12 @@ export const App: React.FC = () => {
                         className={`group-box strip-card${appSettings.compactStrips ? ' compact' : ''}${isLive ? ' signal-live' : ''}${route.mute ? ' muted-strip' : ''}`}
                       >
                       <div className="strip-card-head">
-                        <span className="strong strip-card-title">{t.mixer.inputTitle(i + 1)}</span>
+                        <span className="strong strip-card-title">
+                          {t.mixer.inputTitle(i + 1)}
+                        </span>
+                        {isVirtualInputId(route.inputId) && (
+                          <span className="strip-virtual-badge">Virtual</span>
+                        )}
                         <div className="strip-head-actions">
                           <div className="copy-menu-wrap" data-strip-copy-wrap>
                             <button
@@ -1522,22 +1608,64 @@ export const App: React.FC = () => {
                         </div>
                       </div>
 
+                      {isVirtualInputId(route.inputId) && (
+                        <input
+                          type="text"
+                          className="bus-name-input"
+                          value={route.inputLabel}
+                          placeholder={`Virtual Input ${i + 1}`}
+                          title="Rename virtual input channel"
+                          onChange={(e) => updateRoute(route.id, { inputLabel: e.target.value })}
+                        />
+                      )}
+
                       <select
                         className="select"
                         value={route.inputId}
                         onChange={(e) => {
-                          const dev = inputs.find((d) => d.id === e.target.value);
+                          const nextId = e.target.value;
+                          if (nextId === VIRTUAL_INPUT_ID) {
+                            updateRoute(route.id, {
+                              inputId: nextId,
+                              inputLabel: isVirtualInputId(route.inputId)
+                                ? route.inputLabel
+                                : `Virtual Input ${i + 1}`,
+                            });
+                            return;
+                          }
+                          const srcBusId = getVirtualSourceBusId(nextId);
+                          if (srcBusId) {
+                            const bus = usedBuses.find((b) => b.id === srcBusId);
+                            updateRoute(route.id, {
+                              inputId: nextId,
+                              inputLabel: `Virtual ← ${bus?.label ?? srcBusId}`,
+                            });
+                            return;
+                          }
+                          const dev = inputs.find((d) => d.id === nextId);
                           updateRoute(route.id, {
-                            inputId: e.target.value,
-                            inputLabel: dev?.label ?? e.target.value,
+                            inputId: nextId,
+                            inputLabel: dev?.label ?? nextId,
                           });
                         }}
                       >
-                        {inputs.map((dev) => (
-                          <option key={dev.id} value={dev.id}>
-                            {translateDeviceLabel(dev.label, t)}
-                          </option>
-                        ))}
+                        <optgroup label="Hardware Devices">
+                          {inputs.map((dev) => (
+                            <option key={dev.id} value={dev.id}>
+                              {translateDeviceLabel(dev.label, t)}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Virtual Channels">
+                          <option value={VIRTUAL_INPUT_ID}>Silent Virtual Input</option>
+                          {usedBuses
+                            .filter((b) => b.id !== route.outputId)
+                            .map((bus) => (
+                              <option key={`${VIRTUAL_BUS_PREFIX}${bus.id}`} value={`${VIRTUAL_BUS_PREFIX}${bus.id}`}>
+                                Virtual ← {translateDeviceLabel(bus.label, t)}
+                              </option>
+                            ))}
+                        </optgroup>
                       </select>
                       <select
                         className="select"
@@ -1629,7 +1757,11 @@ export const App: React.FC = () => {
                 <div className="empty-strip-placeholder">
                   <span className="strong">{t.mixer.noOutputsTitle}</span>
                   <span className="weak">{t.mixer.noOutputsDesc}</span>
-                  <button type="button" className="btn primary" onClick={addOutputBus}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => openAddChannelModal('output')}
+                  >
                     {t.mixer.addOutput}
                   </button>
                 </div>
@@ -1645,15 +1777,20 @@ export const App: React.FC = () => {
                     >
                       <div className="strip-card-head">
                         <span className="strong strip-card-title">{t.mixer.outputTitle(idx + 1)}</span>
-                        <button
-                          type="button"
-                          className="win-icon-btn small close"
-                          title={t.mixer.deleteOutputTip}
-                          aria-label={t.mixer.deleteOutputTip}
-                          onClick={() => removeOutputBus(busInfo.id)}
-                        >
-                          ×
-                        </button>
+                        <div className="strip-head-actions">
+                          {busInfo.deviceId === VIRTUAL_OUTPUT_ID && (
+                            <span className="strip-virtual-badge">Virtual</span>
+                          )}
+                          <button
+                            type="button"
+                            className="win-icon-btn small close"
+                            title={t.mixer.deleteOutputTip}
+                            aria-label={t.mixer.deleteOutputTip}
+                            onClick={() => removeOutputBus(busInfo.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
                       </div>
 
                       <input
@@ -2661,7 +2798,7 @@ export const App: React.FC = () => {
             onClick={() => {
               setContextMenu(null);
               setActiveTab('mixer');
-              addRoute();
+              openAddChannelModal('input');
             }}
           >
             <span>{t.mixer.addInput}</span>
@@ -2673,7 +2810,7 @@ export const App: React.FC = () => {
             onClick={() => {
               setContextMenu(null);
               setActiveTab('mixer');
-              addOutputBus();
+              openAddChannelModal('output');
             }}
           >
             <span>{t.mixer.addOutput}</span>
@@ -2763,6 +2900,221 @@ export const App: React.FC = () => {
               </button>
             </>
           )}
+        </div>
+      )}
+
+      {channelModal && (
+        <div
+          className="channel-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={() => setChannelModal(null)}
+        >
+          <div className="channel-modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="channel-modal-head">
+              <span className="channel-modal-title">
+                {channelModal.kind === 'input' ? 'Add Input Channel' : 'Add Output Channel'}
+              </span>
+              <button
+                type="button"
+                className="win-icon-btn small close"
+                aria-label="Close"
+                onClick={() => setChannelModal(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="channel-type-grid">
+              <button
+                type="button"
+                className={`channel-type-card${channelModal.mode === 'hardware' ? ' active' : ''}`}
+                onClick={() =>
+                  setChannelModal((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          mode: 'hardware',
+                          deviceId:
+                            prev.kind === 'input'
+                              ? inputs[0]?.id ?? DEFAULT_INPUT_ID
+                              : outputs[0]?.id ?? DEFAULT_OUTPUT_ID,
+                        }
+                      : null,
+                  )
+                }
+              >
+                <span className="channel-type-name">Hardware Device</span>
+                <span className="channel-type-desc">
+                  {channelModal.kind === 'input'
+                    ? 'Physical microphone, line-in, or test signal.'
+                    : 'Physical speakers, headset, or audio interface.'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className={`channel-type-card${channelModal.mode === 'virtual' ? ' active' : ''}`}
+                onClick={() =>
+                  setChannelModal((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          mode: 'virtual',
+                          deviceId:
+                            prev.kind === 'input' ? VIRTUAL_INPUT_ID : VIRTUAL_OUTPUT_ID,
+                        }
+                      : null,
+                  )
+                }
+              >
+                <span className="channel-type-name">Virtual Channel</span>
+                <span className="channel-type-desc">
+                  {channelModal.kind === 'input'
+                    ? 'Internal virtual input or bus-to-input feed.'
+                    : 'Software bus with EQ that can feed other channels.'}
+                </span>
+              </button>
+            </div>
+
+            <label className="channel-modal-field">
+              <span className="channel-modal-label">Channel Name (optional)</span>
+              <input
+                type="text"
+                className="bus-name-input"
+                autoFocus
+                value={channelModal.name}
+                placeholder={
+                  channelModal.kind === 'input'
+                    ? channelModal.mode === 'virtual'
+                      ? `Virtual Input ${setup.routes.filter((r) => isVirtualInputId(r.inputId)).length + 1}`
+                      : 'Microphone / Aux'
+                    : channelModal.mode === 'virtual'
+                      ? `Virtual Output ${Object.values(setup.buses).filter((b) => b.deviceId === VIRTUAL_OUTPUT_ID).length + 1}`
+                      : t.mixer.outputNamePlaceholder(usedBuses.length + 1)
+                }
+                onChange={(e) =>
+                  setChannelModal((prev) => (prev ? { ...prev, name: e.target.value } : null))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmAddChannel();
+                }}
+              />
+            </label>
+
+            {channelModal.kind === 'input' && channelModal.mode === 'hardware' && (
+              <label className="channel-modal-field">
+                <span className="channel-modal-label">Input Device</span>
+                <select
+                  className="select"
+                  value={channelModal.deviceId}
+                  onChange={(e) =>
+                    setChannelModal((prev) => (prev ? { ...prev, deviceId: e.target.value } : null))
+                  }
+                >
+                  {inputs.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      {translateDeviceLabel(dev.label, t)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {channelModal.kind === 'input' && channelModal.mode === 'virtual' && (
+              <label className="channel-modal-field">
+                <span className="channel-modal-label">Virtual Source</span>
+                <select
+                  className="select"
+                  value={channelModal.deviceId}
+                  onChange={(e) =>
+                    setChannelModal((prev) => (prev ? { ...prev, deviceId: e.target.value } : null))
+                  }
+                >
+                  <option value={VIRTUAL_INPUT_ID}>Silent Virtual Input</option>
+                  {usedBuses
+                    .filter((bus) => bus.id !== channelModal.outputBusId)
+                    .map((bus) => (
+                      <option
+                        key={`${VIRTUAL_BUS_PREFIX}${bus.id}`}
+                        value={`${VIRTUAL_BUS_PREFIX}${bus.id}`}
+                      >
+                        Feed from Output: {translateDeviceLabel(bus.label, t)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+
+            {channelModal.kind === 'input' && (
+              <label className="channel-modal-field">
+                <span className="channel-modal-label">Send to Output Bus</span>
+                <select
+                  className="select"
+                  value={channelModal.outputBusId}
+                  onChange={(e) =>
+                    setChannelModal((prev) => {
+                      if (!prev) return null;
+                      const nextOut = e.target.value;
+                      const resetSelf =
+                        prev.mode === 'virtual' &&
+                        getVirtualSourceBusId(prev.deviceId) === nextOut;
+                      return {
+                        ...prev,
+                        outputBusId: nextOut,
+                        deviceId: resetSelf ? VIRTUAL_INPUT_ID : prev.deviceId,
+                      };
+                    })
+                  }
+                >
+                  <option value="">{t.mixer.unassignedOutput}</option>
+                  {usedBuses.map((bus) => (
+                    <option key={bus.id} value={bus.id}>
+                      {translateDeviceLabel(bus.label, t)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {channelModal.kind === 'output' && channelModal.mode === 'hardware' && (
+              <label className="channel-modal-field">
+                <span className="channel-modal-label">Output Device</span>
+                <select
+                  className="select"
+                  value={channelModal.deviceId}
+                  onChange={(e) =>
+                    setChannelModal((prev) => (prev ? { ...prev, deviceId: e.target.value } : null))
+                  }
+                >
+                  {outputs.map((dev) => (
+                    <option key={dev.id} value={dev.id}>
+                      {translateDeviceLabel(dev.label, t)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {channelModal.mode === 'virtual' && (
+              <div className="channel-modal-note">
+                Virtual channels route audio internally inside the mixer with full FX, EQ, and
+                metering. To expose them to Windows apps (Discord, OBS, games), install a virtual
+                cable driver such as VB-CABLE and select it as a hardware device.
+              </div>
+            )}
+
+            <div className="channel-modal-actions">
+              <button type="button" className="btn" onClick={() => setChannelModal(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn primary" onClick={confirmAddChannel}>
+                {channelModal.mode === 'virtual'
+                  ? `Create Virtual ${channelModal.kind === 'input' ? 'Input' : 'Output'}`
+                  : `Add ${channelModal.kind === 'input' ? 'Input' : 'Output'}`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </I18nProvider>

@@ -696,6 +696,78 @@ export const en: TranslationDict = {
         latencyNote: '0.0 ms added delay (minimum-phase RBJ biquad filters)',
         params: {},
       },
+      chorus: {
+        name: 'CHORUS',
+        shortName: 'CHORUS',
+        description:
+          'Lush stereo doubling using gently modulated delay lines for richer vocals and instruments.',
+        latencyNote: '0.0 ms added delay (dual-phase modulated stereo delay)',
+        params: {
+          mix: { label: 'MIX', description: 'Blends between the dry signal (0%) and full stereo chorus voices (100%).' },
+          rate: { label: 'RATE', description: 'Speed of the LFO pitch shimmer modulation.' },
+          depth: { label: 'DEPTH', description: 'Intensity of the modulated pitch detune sweep.' },
+          delay: { label: 'DELAY', description: 'Base offset time between the dry voice and chorus voices.' },
+          spread: { label: 'STEREO SPREAD', description: 'Phase offset between left and right modulation for wider motion.' },
+          feedback: { label: 'FEEDBACK', description: 'Feeds chorus output back into the delay lines for thicker shimmer.' },
+        },
+      },
+      flanger: {
+        name: 'FLANGER',
+        shortName: 'FLANGER',
+        description:
+          'Sweeping jet-like comb filtering created by ultra-short modulated stereo delays.',
+        latencyNote: '0.0 ms added delay (short modulated comb delay line)',
+        params: {
+          mix: { label: 'MIX', description: 'Balance between dry audio and the swept flanger comb notches.' },
+          rate: { label: 'RATE', description: 'Speed of the sweeping flange motion.' },
+          depth: { label: 'DEPTH', description: 'Sweep width across the comb-filter harmonics.' },
+          feedback: { label: 'FEEDBACK', description: 'Resonance intensity. Negative values produce a hollow inverted sweep.' },
+          delay: { label: 'DELAY', description: 'Center delay time that sets the tonal character of the comb sweep.' },
+          spread: { label: 'STEREO SPREAD', description: 'Separates left and right LFO phase for stereo swirling movement.' },
+        },
+      },
+      phaser: {
+        name: 'PHASER',
+        shortName: 'PHASER',
+        description:
+          'Smooth swirling phase notches swept across the spectrum via cascaded allpass stages.',
+        latencyNote: '0.0 ms added delay (cascaded first-order allpass network)',
+        params: {
+          mix: { label: 'MIX', description: 'Mixes dry audio with the phase-shifted signal to create notch cancellation.' },
+          rate: { label: 'RATE', description: 'Sweep speed of the moving phase notches.' },
+          depth: { label: 'DEPTH', description: 'How far the allpass notches travel across the frequency range.' },
+          baseFreq: { label: 'BASE FREQ', description: 'Anchor frequency for the sweeping phaser center.' },
+          feedback: { label: 'FEEDBACK', description: 'Emphasizes the peaks around each notch for a stronger vocal swoosh.' },
+          stages: { label: 'STAGES', description: 'Number of cascaded allpass stages (2 = subtle, 4 = classic, 6 = deep).' },
+        },
+      },
+      stereo_imager: {
+        name: 'STEREO IMAGER',
+        shortName: 'ST. IMAGER',
+        description:
+          'Precision Mid/Side width control, balance, and mono-bass anchor for clean stereo mixes.',
+        latencyNote: '0.0 ms added delay (zero-latency Mid/Side matrix)',
+        params: {
+          width: { label: 'WIDTH', description: '0% collapses to mono, 100% is neutral stereo, and 200% doubles side energy.' },
+          monoBass: { label: 'MONO BASS', description: 'Centers low frequencies below this cutoff so bass stays tight and punchy.' },
+          balance: { label: 'BALANCE', description: 'Tilts the stereo field gently toward the left or right channel.' },
+          midGain: { label: 'MID GAIN', description: 'Adjusts the centered (mono) portion of the mix independently.' },
+          sideGain: { label: 'SIDE GAIN', description: 'Adjusts the stereo side difference energy independently.' },
+        },
+      },
+      widener: {
+        name: 'WIDENER',
+        shortName: 'WIDENER',
+        description:
+          'Expands mono or narrow sources into a wide spacious image using Haas micro-delay.',
+        latencyNote: '0.0 ms added delay (micro-delay Haas stereo spreader)',
+        params: {
+          amount: { label: 'WIDTH', description: 'Expands perceived left-to-right stereo spaciousness.' },
+          mix: { label: 'MIX', description: 'Blends between dry original signal and widened stereo output.' },
+          haasMs: { label: 'HAAS DELAY', description: 'Micro-delay on the right channel creating natural psychoacoustic width.' },
+          sideGain: { label: 'SIDE BOOST', description: 'Extra gain trim applied only to the widened side channel.' },
+        },
+      },
     },
   },
   fxViz: {

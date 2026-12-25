@@ -2,15 +2,17 @@ use crate::audio::{DeviceEntry, MeterBank};
 use crate::dsp_ui::{dsp_rack, sidechain_sources, DspUi};
 use crate::i18n::Strings;
 use crate::model::{
-    bus_rgb, config_path, default_eq_bands, hardware_rgb, load_config, save_config, AppConfig,
-    InputChannel, InputFx, Language, MeterDecay, OutputBus, Skin, DEFAULT_DEVICE_ID,
-    VIRTUAL_SILENT_ID,
+    bus_rgb, config_path, default_eq_bands, gain_to_db, hardware_rgb, load_config, save_config,
+    AppConfig, HotkeyAction, InputChannel, InputFx, OutputBus, Skin, UpdateSchedule,
+    DEFAULT_DEVICE_ID, VIRTUAL_SILENT_ID,
 };
+use crate::settings_ui::{draw_settings_view, SettingsUiState};
 use crate::ui_widgets::{
-    blend, bottom_dsp_pill, build_glass_backdrop_image, empty_section_placeholder, dsp_stats_button, fx_patch_button, header_sep_dot, header_telemetry_button,
-    paint_glass_backdrop_texture, paint_glass_sheen, paint_mute_glow, pill_action_button, rgb, rgba,
+    blend, bottom_dsp_pill, build_glass_backdrop_image, dsp_stats_button, empty_section_placeholder,
+    fx_patch_button, header_sep_dot, header_telemetry_button, paint_glass_backdrop_texture,
+    paint_glass_sheen, paint_mute_glow, pill_action_button, purple_tab_pill, rgb, rgba,
     section_divider_handle, section_header_stepper, send_pill_button, settings_gear_button,
-    strip_resize_edge, studio_fader, subtle_close_button,
+    status_badge_pill, strip_resize_edge, studio_fader, subtle_close_button,
     theme_toggle_icon_button, top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
     WinBtnKind,
 };
@@ -59,6 +61,11 @@ pub struct MixerApp {
     meter_fps_flag: Arc<AtomicU32>,
     backdrop_cache: Option<(Skin, egui::TextureHandle)>,
     dsp_ui: DspUi,
+    settings_ui: SettingsUiState,
+    base_ppp: Option<f32>,
+    startup_pending_until: Option<Instant>,
+    tray_mode: bool,
+    last_window_size: Vec2,
 }
 
 impl MixerApp {
@@ -68,10 +75,27 @@ impl MixerApp {
         config.dark_mode = config.skin.is_dark();
 
         let mut engine = crate::audio::AudioEngine::new();
+        let mut startup_pending_until = None;
         if config.auto_start_engine {
-            engine.start(&config);
+            if config.startup_delay_secs == 0 {
+                engine.start(&config);
+            } else {
+                startup_pending_until =
+                    Some(Instant::now() + Duration::from_secs(u64::from(config.startup_delay_secs)));
+            }
         }
         apply_visuals(&cc.egui_ctx, config.skin, config.glass_opacity);
+
+        let mut settings_ui = SettingsUiState::default();
+        if config.update_schedule == UpdateSchedule::Startup {
+            settings_ui.trigger_update_check(&config);
+        }
+
+        let start_tray = config.start_minimized_to_tray && config.minimize_to_tray_on_close;
+        if start_tray {
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
+        }
 
         // Background wake thread: stops GPU redraws completely (0% GPU) when audio is silent.
         let watcher_stop = Arc::new(AtomicBool::new(false));
@@ -132,6 +156,11 @@ impl MixerApp {
             meter_fps_flag,
             backdrop_cache: None,
             dsp_ui: DspUi::default(),
+            settings_ui,
+            base_ppp: None,
+            startup_pending_until,
+            tray_mode: start_tray,
+            last_window_size: Vec2::new(1380.0, 820.0),
         }
     }
 
@@ -168,6 +197,103 @@ impl MixerApp {
             if t.elapsed() >= Duration::from_millis(450) {
                 save_config(&self.config);
                 self.dirty_since = None;
+            }
+        }
+    }
+
+    fn enter_tray_mode(&mut self, ctx: &egui::Context) {
+        if !self.tray_mode {
+            let cur = ctx.screen_rect().size();
+            if cur.x >= 720.0 && cur.y >= 480.0 {
+                self.last_window_size = cur;
+            }
+            self.tray_mode = true;
+            self.header_popup = HeaderPopup::None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
+        }
+    }
+
+    fn exit_tray_mode(&mut self, ctx: &egui::Context) {
+        if self.tray_mode {
+            self.tray_mode = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.last_window_size));
+        }
+    }
+
+    fn process_hotkeys(&mut self, ctx: &egui::Context) {
+        if !self.config.enable_hotkeys
+            || self.settings_ui.recording_hotkey.is_some()
+            || ctx.wants_keyboard_input()
+        {
+            return;
+        }
+        let bindings = self.config.hotkeys.clone();
+        let mut triggered: Vec<HotkeyAction> = Vec::new();
+        ctx.input(|i| {
+            for b in &bindings {
+                if !b.shortcut.is_empty() && shortcut_pressed(i, &b.shortcut) {
+                    triggered.push(b.action);
+                }
+            }
+        });
+        for action in triggered {
+            match action {
+                HotkeyAction::ToggleEngine => {
+                    if self.engine.running {
+                        self.engine.stop();
+                    } else {
+                        self.engine.start(&self.config);
+                    }
+                }
+                HotkeyAction::MuteMaster => {
+                    let any_unmuted = self
+                        .config
+                        .outputs
+                        .iter()
+                        .any(|o| !o.is_virtual && !o.mute);
+                    for o in &mut self.config.outputs {
+                        if !o.is_virtual {
+                            o.mute = any_unmuted;
+                        }
+                    }
+                    self.mark_dirty();
+                }
+                HotkeyAction::MasterVolUp => {
+                    for o in &mut self.config.outputs {
+                        if !o.is_virtual {
+                            o.gain_db = (o.gain_db + 1.5).clamp(-60.0, 12.0);
+                        }
+                    }
+                    self.mark_dirty();
+                }
+                HotkeyAction::MasterVolDown => {
+                    for o in &mut self.config.outputs {
+                        if !o.is_virtual {
+                            o.gain_db = (o.gain_db - 1.5).clamp(-60.0, 12.0);
+                        }
+                    }
+                    self.mark_dirty();
+                }
+                HotkeyAction::MuteInput1 => {
+                    if let Some(ch) = self.config.inputs.first_mut() {
+                        ch.mute = !ch.mute;
+                        self.mark_dirty();
+                    }
+                }
+                HotkeyAction::BypassInput1Fx => {
+                    if let Some(ch) = self.config.inputs.first_mut() {
+                        ch.use_fx = !ch.use_fx;
+                        self.mark_dirty();
+                    }
+                }
+                HotkeyAction::ToggleTray => {
+                    if self.tray_mode {
+                        self.exit_tray_mode(ctx);
+                    } else {
+                        self.enter_tray_mode(ctx);
+                    }
+                }
             }
         }
     }
@@ -321,7 +447,7 @@ impl MixerApp {
             .frame(egui::Frame::new().fill(tokens.bg_topbar).inner_margin(Margin::ZERO))
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     ui.add_space(10.0);
 
                     if top_tab_pill(ui, tr.tab_mixer, self.tab == ActiveTab::Mixer, tokens)
@@ -330,13 +456,43 @@ impl MixerApp {
                         self.tab = ActiveTab::Mixer;
                         self.header_popup = HeaderPopup::None;
                     }
+                    if purple_tab_pill(
+                        ui,
+                        tr.tab_settings,
+                        self.tab == ActiveTab::Settings,
+                        26.0,
+                        tokens,
+                    )
+                    .clicked()
+                    {
+                        self.tab = ActiveTab::Settings;
+                        self.header_popup = HeaderPopup::None;
+                    }
+                    status_badge_pill(ui, "NATIVE", tokens.accent_purple, false, tokens);
 
-                    ui.add_space(8.0);
+                    if self.config.show_signal_path_hint {
+                        ui.add_space(4.0);
+                        let hw_cnt = self.config.hardware_indices().len();
+                        let bus_cnt = self.config.virtual_indices().len();
+                        ui.label(
+                            RichText::new(format!(
+                                "{} IN → {} HW · {} BUS",
+                                self.config.inputs.len(),
+                                hw_cnt,
+                                bus_cnt
+                            ))
+                            .monospace()
+                            .size(9.5)
+                            .color(tokens.text_weak),
+                        );
+                    }
+
+                    ui.add_space(6.0);
                     let (sep_r, _) =
                         ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
                     ui.painter()
                         .rect_filled(sep_r, CornerRadius::ZERO, tokens.border_soft);
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
 
                     // ---- MASTER CLOCK ⌄ · 48 KHZ · HW XX.X MS   BUS XX.X MS · ● ONLINE ----
                     let clock_resp = header_telemetry_button(
@@ -480,7 +636,11 @@ impl MixerApp {
                         if window_control_button(ui, WinBtnKind::Close, tr.win_close, tokens)
                             .clicked()
                         {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            if self.config.minimize_to_tray_on_close {
+                                self.enter_tray_mode(ctx);
+                            } else {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
                         }
                         let max_kind = if is_maximized {
                             WinBtnKind::Restore
@@ -825,9 +985,18 @@ impl MixerApp {
         let bus_count = bus_indices.len();
         let any_solo = self.config.has_any_solo();
 
-        let default_in_w = self.config.input_strip_width;
-        let default_out_w = self.config.out_strip_width;
+        let default_in_w = if self.config.compact_strips {
+            (self.config.input_strip_width * 0.80).clamp(142.0, 220.0)
+        } else {
+            self.config.input_strip_width
+        };
+        let default_out_w = if self.config.compact_strips {
+            (self.config.out_strip_width * 0.84).clamp(96.0, 150.0)
+        } else {
+            self.config.out_strip_width
+        };
         let show_peak_readout = self.config.show_peak_readout;
+        let show_peak_hold = self.config.peak_hold_marker;
         let show_source_badges = self.config.show_source_badges;
         let allow_glow = self.config.show_active_glow && !self.config.low_gpu_mode;
         let confirm_delete = self.config.confirm_delete;
@@ -1134,6 +1303,7 @@ impl MixerApp {
                                                                 fader_h,
                                                                 None,
                                                                 show_peak_readout,
+                                                                show_peak_hold,
                                                                 tr.fader_tip,
                                                                 tokens,
                                                             ) {
@@ -1388,6 +1558,7 @@ impl MixerApp {
                                                 strip_w,
                                                 output_devices,
                                                 show_source_badges,
+                                                show_peak_hold,
                                                 allow_glow,
                                                 tr,
                                                 tokens,
@@ -1485,6 +1656,7 @@ impl MixerApp {
                                         strip_w,
                                         output_devices,
                                         show_source_badges,
+                                        show_peak_hold,
                                         allow_glow,
                                         tr,
                                         tokens,
@@ -1635,570 +1807,36 @@ impl MixerApp {
         tr: &Strings,
         tokens: ThemeTokens,
     ) {
-        let mut layout_dirty = false;
-        let mut audio_dirty = false;
-        let mut restart_needed = false;
+        let (_eng_ms, _out_ms, bus_fx_ms, hw_total_ms, _bus_total_ms, _hw_rows, _bus_rows) =
+            self.compute_latency_stats();
 
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(tr.settings_title)
-                        .size(18.0)
-                        .strong()
-                        .color(tokens.text_strong),
-                );
-                ui.add_space(12.0);
+        let out = draw_settings_view(
+            ctx,
+            ui,
+            &mut self.settings_ui,
+            &mut self.config,
+            &mut self.engine,
+            bus_fx_ms,
+            hw_total_ms,
+            open_config_directory,
+            tr,
+            tokens,
+        );
 
-                let avail_w = (ui.available_width() - 10.0).max(280.0);
-                let two_col = avail_w >= 820.0;
-                let card_w = if two_col {
-                    ((avail_w - 14.0) * 0.5).floor().max(340.0)
-                } else {
-                    avail_w.min(680.0)
-                };
-
-                let draw_audio_card = |ui: &mut egui::Ui,
-                                       cfg: &mut AppConfig,
-                                       engine: &mut crate::audio::AudioEngine,
-                                       audio_dirty: &mut bool,
-                                       restart_needed: &mut bool| {
-                    settings_card(ui, card_w, tr.card_audio, tokens, |ui| {
-                        if ui.checkbox(&mut cfg.auto_start_engine, tr.auto_start).changed() {
-                            *audio_dirty = true;
-                        }
-                        ui.add_space(6.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.sample_rate).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let cur_sr = match cfg.sample_rate {
-                                        0 => tr.sys_default.to_string(),
-                                        r => format!("{:.1} kHz", r as f32 / 1000.0),
-                                    };
-                                    egui::ComboBox::from_id_salt("cfg_sample_rate")
-                                        .width(150.0)
-                                        .selected_text(cur_sr)
-                                        .show_ui(ui, |ui| {
-                                            for (val, lbl) in [
-                                                (0u32, tr.sys_default),
-                                                (44_100, "44.1 kHz"),
-                                                (48_000, "48.0 kHz"),
-                                                (96_000, "96.0 kHz"),
-                                            ] {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.sample_rate,
-                                                        val,
-                                                        lbl,
-                                                    )
-                                                    .changed()
-                                                {
-                                                    *restart_needed = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-                        ui.add_space(4.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.buffer_size).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let cur_buf = match cfg.buffer_size {
-                                        0 => tr.sys_default.to_string(),
-                                        b => format!("{b} smp"),
-                                    };
-                                    egui::ComboBox::from_id_salt("cfg_buffer_size")
-                                        .width(150.0)
-                                        .selected_text(cur_buf)
-                                        .show_ui(ui, |ui| {
-                                            for (val, lbl) in [
-                                                (0u32, tr.sys_default),
-                                                (128, "128 samples"),
-                                                (256, "256 samples"),
-                                                (512, "512 samples"),
-                                                (1024, "1024 samples"),
-                                            ] {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.buffer_size,
-                                                        val,
-                                                        lbl,
-                                                    )
-                                                    .changed()
-                                                {
-                                                    *restart_needed = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-
-                        let sr = engine.active_sample_rate.max(8_000) as f32;
-                        let buf = engine.active_buffer_size as f32;
-                        let lat_ms = (buf / sr) * 1000.0;
-                        ui.label(
-                            RichText::new(format!("{}: {lat_ms:.1} ms", tr.est_latency))
-                                .monospace()
-                                .size(10.5)
-                                .color(tokens.text_weak),
-                        );
-                        ui.add_space(6.0);
-
-                        if ui
-                            .checkbox(&mut cfg.limiter_enabled, tr.limiter_enabled)
-                            .changed()
-                        {
-                            *audio_dirty = true;
-                        }
-                        ui.add_space(4.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.meter_decay).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    egui::ComboBox::from_id_salt("cfg_meter_decay")
-                                        .width(150.0)
-                                        .selected_text(tr.decay_label(cfg.meter_decay))
-                                        .show_ui(ui, |ui| {
-                                            for d in MeterDecay::ALL {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.meter_decay,
-                                                        d,
-                                                        tr.decay_label(d),
-                                                    )
-                                                    .changed()
-                                                {
-                                                    *audio_dirty = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr.refresh_devices).clicked() {
-                                engine.refresh_devices();
-                            }
-                            if ui.button(tr.restart_engine).clicked() {
-                                engine.start(cfg);
-                            }
-                            if ui.button(tr.open_config_dir).clicked() {
-                                open_config_directory();
-                            }
-                        });
-                    });
-                };
-
-                let draw_perf_card = |ui: &mut egui::Ui,
-                                      cfg: &mut AppConfig,
-                                      peak_now: f32,
-                                      layout_dirty: &mut bool| {
-                    settings_card(ui, card_w, tr.card_perf, tokens, |ui| {
-                        let is_sleeping = cfg.smart_idle && peak_now <= 0.0004;
-                        let badge_text = if is_sleeping {
-                            tr.gpu_sleeping.to_string()
-                        } else {
-                            format!("{} · {} FPS", tr.gpu_live, cfg.effective_meter_fps())
-                        };
-                        ui.label(
-                            RichText::new(badge_text)
-                                .monospace()
-                                .size(10.5)
-                                .color(if is_sleeping {
-                                    tokens.accent_mint
-                                } else {
-                                    Color32::from_rgb(0xf5, 0x9e, 0x0b)
-                                }),
-                        );
-                        ui.add_space(6.0);
-
-                        if ui.checkbox(&mut cfg.smart_idle, tr.smart_idle).changed() {
-                            *layout_dirty = true;
-                        }
-                        ui.label(
-                            RichText::new(tr.smart_idle_hint)
-                                .size(10.5)
-                                .color(tokens.text_weak),
-                        );
-                        ui.add_space(6.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.meter_fps).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    egui::ComboBox::from_id_salt("cfg_meter_fps")
-                                        .width(120.0)
-                                        .selected_text(format!("{} fps", cfg.meter_fps))
-                                        .show_ui(ui, |ui| {
-                                            for fps in [15u32, 20, 24, 30, 60] {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.meter_fps,
-                                                        fps,
-                                                        format!("{fps} fps"),
-                                                    )
-                                                    .changed()
-                                                {
-                                                    *layout_dirty = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-                        ui.add_space(4.0);
-
-                        if ui.checkbox(&mut cfg.low_gpu_mode, tr.low_gpu_mode).changed() {
-                            *layout_dirty = true;
-                        }
-                    });
-                };
-
-                let draw_appearance_card = |ui: &mut egui::Ui,
-                                            cfg: &mut AppConfig,
-                                            layout_dirty: &mut bool| {
-                    settings_card(ui, card_w, tr.card_appearance, tokens, |ui| {
-                        let is_dark = cfg.skin.is_dark();
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.theme).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    let light_btn = pill_action_button(
-                                        ui,
-                                        tr.theme_light,
-                                        52.0,
-                                        22.0,
-                                        !is_dark,
-                                        tokens.accent_mint,
-                                        Color32::from_rgb(0x04, 0x13, 0x0d),
-                                        tokens,
-                                    );
-                                    if light_btn.clicked() && is_dark {
-                                        cfg.last_dark_skin = cfg.skin;
-                                        cfg.skin = Skin::DaylightGlass;
-                                        cfg.dark_mode = false;
-                                        apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                        *layout_dirty = true;
-                                    }
-
-                                    let dark_btn = pill_action_button(
-                                        ui,
-                                        tr.theme_dark,
-                                        52.0,
-                                        22.0,
-                                        is_dark,
-                                        tokens.accent_mint,
-                                        Color32::from_rgb(0x04, 0x13, 0x0d),
-                                        tokens,
-                                    );
-                                    if dark_btn.clicked() && !is_dark {
-                                        cfg.skin = cfg.last_dark_skin;
-                                        cfg.dark_mode = true;
-                                        apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                        *layout_dirty = true;
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(4.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.skin).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    egui::ComboBox::from_id_salt("cfg_skin")
-                                        .width(150.0)
-                                        .selected_text(tr.skin_label(cfg.skin))
-                                        .show_ui(ui, |ui| {
-                                            for s in Skin::ALL {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.skin,
-                                                        s,
-                                                        tr.skin_label(s),
-                                                    )
-                                                    .changed()
-                                                {
-                                                    if s.is_dark() {
-                                                        cfg.last_dark_skin = s;
-                                                    }
-                                                    cfg.dark_mode = s.is_dark();
-                                                    apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                                    *layout_dirty = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-                        ui.add_space(4.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr.language).color(tokens.text_mid));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    egui::ComboBox::from_id_salt("cfg_language")
-                                        .width(150.0)
-                                        .selected_text(cfg.language.label())
-                                        .show_ui(ui, |ui| {
-                                            for l in Language::ALL {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut cfg.language,
-                                                        l,
-                                                        l.label(),
-                                                    )
-                                                    .changed()
-                                                {
-                                                    *layout_dirty = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-                        ui.add_space(6.0);
-
-                        if ui
-                            .checkbox(&mut cfg.show_peak_readout, tr.show_peak_readout)
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-                        if ui
-                            .checkbox(&mut cfg.show_source_badges, tr.show_source_badges)
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-                        if ui
-                            .checkbox(&mut cfg.show_active_glow, tr.show_active_glow)
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-                        if ui
-                            .checkbox(&mut cfg.confirm_delete, tr.confirm_delete)
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-
-                        if cfg.skin.is_glass() {
-                            ui.add_space(4.0);
-                            if ui
-                                .checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop)
-                                .changed()
-                            {
-                                *layout_dirty = true;
-                            }
-                            ui.add_space(2.0);
-                            if ui
-                                .add(
-                                    egui::Slider::new(&mut cfg.glass_opacity, 0.55..=1.0)
-                                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
-                                        .text(tr.glass_opacity),
-                                )
-                                .changed()
-                            {
-                                apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                *layout_dirty = true;
-                            }
-                        }
-                    });
-                };
-
-                let draw_layout_card = |ui: &mut egui::Ui,
-                                        cfg: &mut AppConfig,
-                                        layout_dirty: &mut bool,
-                                        restart_needed: &mut bool| {
-                    settings_card(ui, card_w, tr.card_layout, tokens, |ui| {
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut cfg.input_strip_width, 142.0..=280.0)
-                                    .max_decimals(0)
-                                    .text(tr.default_in_width),
-                            )
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-                        ui.add_space(4.0);
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut cfg.out_strip_width, 96.0..=180.0)
-                                    .max_decimals(0)
-                                    .text(tr.default_out_width),
-                            )
-                            .changed()
-                        {
-                            *layout_dirty = true;
-                        }
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr.reset_columns).clicked() {
-                                cfg.reset_layout();
-                                *layout_dirty = true;
-                            }
-                            if ui.button(tr.reset_mixer).clicked() {
-                                let lang = cfg.language;
-                                let skin = cfg.skin;
-                                let last_dark_skin = cfg.last_dark_skin;
-                                let opacity = cfg.glass_opacity;
-                                let ambient = cfg.ambient_backdrop;
-                                *cfg = AppConfig::default();
-                                cfg.language = lang;
-                                cfg.skin = skin;
-                                cfg.last_dark_skin = last_dark_skin;
-                                cfg.glass_opacity = opacity;
-                                cfg.ambient_backdrop = ambient;
-                                cfg.dark_mode = skin.is_dark();
-                                apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                *restart_needed = true;
-                            }
-                        });
-                    });
-                };
-
-                let draw_backup_card = |ui: &mut egui::Ui,
-                                        cfg: &mut AppConfig,
-                                        layout_dirty: &mut bool,
-                                        audio_dirty: &mut bool,
-                                        restart_needed: &mut bool| {
-                    settings_card(ui, card_w, tr.card_backup, tokens, |ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} {}  ·  {} {}  ·  {} {}",
-                                tr.inputs,
-                                cfg.inputs.len(),
-                                tr.hardware,
-                                cfg.hardware_indices().len(),
-                                tr.buses,
-                                cfg.virtual_indices().len()
-                            ))
-                            .monospace()
-                            .size(10.5)
-                            .color(tokens.text_mid),
-                        );
-                        ui.add_space(6.0);
-                        if let Some(p) = config_path() {
-                            ui.label(
-                                RichText::new(format!("{}: {}", tr.config_file, p.display()))
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(tokens.text_weak),
-                            );
-                        }
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr.save_now).clicked() {
-                                save_config(cfg);
-                            }
-                            if ui.button(tr.reload_disk).clicked() {
-                                *cfg = load_config();
-                                cfg.dark_mode = cfg.skin.is_dark();
-                                apply_visuals(ctx, cfg.skin, cfg.glass_opacity);
-                                *restart_needed = true;
-                            }
-                            if ui.button(tr.reset_audio_defaults).clicked() {
-                                cfg.reset_audio_settings();
-                                *audio_dirty = true;
-                                *layout_dirty = true;
-                                *restart_needed = true;
-                            }
-                        });
-                    });
-                };
-
-                let peak_now = self.engine.meters.max_peak();
-
-                if two_col {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 14.0;
-                        ui.vertical(|ui| {
-                            ui.set_width(card_w);
-                            ui.set_max_width(card_w);
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                            draw_audio_card(
-                                ui,
-                                &mut self.config,
-                                &mut self.engine,
-                                &mut audio_dirty,
-                                &mut restart_needed,
-                            );
-                            draw_layout_card(
-                                ui,
-                                &mut self.config,
-                                &mut layout_dirty,
-                                &mut restart_needed,
-                            );
-                            draw_backup_card(
-                                ui,
-                                &mut self.config,
-                                &mut layout_dirty,
-                                &mut audio_dirty,
-                                &mut restart_needed,
-                            );
-                        });
-                        ui.vertical(|ui| {
-                            ui.set_width(card_w);
-                            ui.set_max_width(card_w);
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                            draw_perf_card(ui, &mut self.config, peak_now, &mut layout_dirty);
-                            draw_appearance_card(ui, &mut self.config, &mut layout_dirty);
-                        });
-                    });
-                } else {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 12.0;
-                        draw_audio_card(
-                            ui,
-                            &mut self.config,
-                            &mut self.engine,
-                            &mut audio_dirty,
-                            &mut restart_needed,
-                        );
-                        draw_perf_card(ui, &mut self.config, peak_now, &mut layout_dirty);
-                        draw_appearance_card(ui, &mut self.config, &mut layout_dirty);
-                        draw_layout_card(
-                            ui,
-                            &mut self.config,
-                            &mut layout_dirty,
-                            &mut restart_needed,
-                        );
-                        draw_backup_card(
-                            ui,
-                            &mut self.config,
-                            &mut layout_dirty,
-                            &mut audio_dirty,
-                            &mut restart_needed,
-                        );
-                    });
-                }
-            });
-
-        if restart_needed {
+        if out.apply_visuals {
+            apply_visuals(ctx, self.config.skin, self.config.glass_opacity);
+        }
+        if let Some(txt) = out.copy_text {
+            ctx.copy_text(txt);
+        }
+        if out.minimize_to_tray_now {
+            self.enter_tray_mode(ctx);
+        }
+        if out.restart_needed {
             self.restart_engine_if_running();
-        } else if audio_dirty {
+        } else if out.audio_dirty {
             self.mark_dirty();
-        } else if layout_dirty {
+        } else if out.layout_dirty {
             self.mark_layout_dirty();
         }
     }
@@ -2340,34 +1978,6 @@ impl MixerApp {
     }
 }
 
-fn settings_card(
-    ui: &mut egui::Ui,
-    width: f32,
-    title: &str,
-    tokens: ThemeTokens,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    let inner_w = (width - 28.0).max(260.0);
-    let resp = egui::Frame::new()
-        .fill(tokens.bg_card)
-        .stroke(Stroke::new(1.0_f32, tokens.border))
-        .corner_radius(CornerRadius::same(11))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.set_max_width(inner_w);
-            ui.label(
-                RichText::new(title)
-                    .size(10.0)
-                    .strong()
-                    .color(tokens.accent_mint),
-            );
-            ui.add_space(8.0);
-            add_contents(ui);
-        });
-    paint_glass_sheen(ui.painter(), resp.response.rect, 11, tokens);
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_output_strip(
     ui: &mut egui::Ui,
@@ -2379,6 +1989,7 @@ fn draw_output_strip(
     strip_w: f32,
     output_devices: &[DeviceEntry],
     show_source_badges: bool,
+    show_peak_hold: bool,
     allow_glow: bool,
     tr: &Strings,
     tokens: ThemeTokens,
@@ -2492,6 +2103,7 @@ fn draw_output_strip(
                         fader_h,
                         Some(color_rgb),
                         false,
+                        show_peak_hold,
                         tr.fader_tip,
                         tokens,
                     ) {
@@ -2658,11 +2270,37 @@ fn latency_kv_row(ui: &mut egui::Ui, label: &str, ms: f32, strong: bool, tokens:
 
 impl eframe::App for MixerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Pending startup delay for audio engine
+        if let Some(deadline) = self.startup_pending_until {
+            if Instant::now() >= deadline {
+                self.startup_pending_until = None;
+                if self.config.auto_start_engine && !self.engine.running {
+                    self.engine.start(&self.config);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+        }
+
+        // Apply UI Zoom (window scale) safely
+        let base_ppp = *self.base_ppp.get_or_insert_with(|| ctx.pixels_per_point());
+        let desired_ppp = (base_ppp * self.config.ui_zoom.clamp(0.75, 1.35)).clamp(0.6, 3.0);
+        if (ctx.pixels_per_point() - desired_ppp).abs() > 0.005 {
+            ctx.set_pixels_per_point(desired_ppp);
+        }
+
+        self.process_hotkeys(ctx);
+
         let tokens = ThemeTokens::from_skin(self.config.skin, self.config.glass_opacity);
         let tr = Strings::for_lang(self.config.language);
         self.maybe_flush_save();
-        self.handle_window_resize(ctx);
 
+        if self.tray_mode {
+            self.draw_tray_dock(ctx, tr, tokens);
+            return;
+        }
+
+        self.handle_window_resize(ctx);
         self.draw_top_bar(ctx, tr, tokens);
         // The title-bar button may have just changed the skin; never paint with stale colours.
         let tokens = ThemeTokens::from_skin(self.config.skin, self.config.glass_opacity);
@@ -2722,4 +2360,161 @@ impl eframe::App for MixerApp {
         self.engine.stop();
         save_config(&self.config);
     }
+}
+
+impl MixerApp {
+    fn draw_tray_dock(&mut self, ctx: &egui::Context, tr: &Strings, tokens: ThemeTokens) {
+        let peak = self.engine.meters.max_peak();
+        let peak_txt = if peak > 0.0004 {
+            format!("{:.1} dB", gain_to_db(peak))
+        } else {
+            "-∞ dB".to_string()
+        };
+        let hw_muted = self
+            .config
+            .outputs
+            .iter()
+            .filter(|o| !o.is_virtual)
+            .all(|o| o.mute);
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(tokens.bg_window)
+                    .stroke(Stroke::new(1.0_f32, tokens.accent_purple.linear_multiply(0.7)))
+                    .inner_margin(Margin::same(12)),
+            )
+            .show(ctx, |ui| {
+                // Draggable top strip
+                let drag_resp = ui
+                    .horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Windows Audio Mixer")
+                                .size(12.0)
+                                .strong()
+                                .color(tokens.text_strong),
+                        );
+                        status_badge_pill(ui, "TRAY DOCK", tokens.accent_purple, true, tokens);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("×").on_hover_text("Exit").clicked() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            if pill_action_button(
+                                ui,
+                                "Restore",
+                                62.0,
+                                21.0,
+                                true,
+                                tokens.accent_purple,
+                                Color32::WHITE,
+                                tokens,
+                            )
+                            .clicked()
+                            {
+                                self.exit_tray_mode(ctx);
+                            }
+                        });
+                    })
+                    .response
+                    .interact(egui::Sense::drag());
+                if drag_resp.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let live = self.engine.running;
+                    if pill_action_button(
+                        ui,
+                        if live { tr.stop } else { tr.start },
+                        76.0,
+                        24.0,
+                        live,
+                        tokens.accent_mint,
+                        Color32::from_rgb(0x04, 0x13, 0x0d),
+                        tokens,
+                    )
+                    .clicked()
+                    {
+                        if live {
+                            self.engine.stop();
+                        } else {
+                            self.engine.start(&self.config);
+                        }
+                    }
+
+                    if pill_action_button(
+                        ui,
+                        if hw_muted { "Unmute HW" } else { "Mute HW" },
+                        86.0,
+                        24.0,
+                        hw_muted,
+                        Color32::from_rgb(0xef, 0x44, 0x44),
+                        Color32::WHITE,
+                        tokens,
+                    )
+                    .clicked()
+                    {
+                        for o in &mut self.config.outputs {
+                            if !o.is_virtual {
+                                o.mute = !hw_muted;
+                            }
+                        }
+                        self.mark_dirty();
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("PEAK {peak_txt}"))
+                                .monospace()
+                                .size(10.5)
+                                .color(tokens.text_mid),
+                        );
+                    });
+                });
+
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Press Ctrl+Shift+H or Restore to reopen full console.")
+                        .size(9.5)
+                        .color(tokens.text_weak),
+                );
+            });
+    }
+}
+
+fn shortcut_pressed(input: &egui::InputState, combo: &str) -> bool {
+    let mut need_ctrl = false;
+    let mut need_alt = false;
+    let mut need_shift = false;
+    let mut key_tok: Option<&str> = None;
+
+    for part in combo.split('+') {
+        let p = part.trim();
+        if p.eq_ignore_ascii_case("ctrl") || p.eq_ignore_ascii_case("control") {
+            need_ctrl = true;
+        } else if p.eq_ignore_ascii_case("alt") {
+            need_alt = true;
+        } else if p.eq_ignore_ascii_case("shift") {
+            need_shift = true;
+        } else {
+            key_tok = Some(p);
+        }
+    }
+    let Some(k) = key_tok else {
+        return false;
+    };
+    if input.modifiers.ctrl != need_ctrl
+        || input.modifiers.alt != need_alt
+        || input.modifiers.shift != need_shift
+    {
+        return false;
+    }
+    input.events.iter().any(|ev| {
+        matches!(
+            ev,
+            egui::Event::Key { key, pressed: true, .. }
+                if format!("{key:?}").eq_ignore_ascii_case(k)
+        )
+    })
 }

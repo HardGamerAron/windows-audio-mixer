@@ -90,6 +90,250 @@ impl Language {
             Language::French => "Français",
         }
     }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::English => "EN",
+            Language::Hungarian => "HU",
+            Language::German => "DE",
+            Language::Spanish => "ES",
+            Language::French => "FR",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UiPreset {
+    #[default]
+    StudioGlass,
+    MinimalOverlay,
+    DeepSlate,
+    DaylightFrost,
+    CompactStreamer,
+    Custom,
+}
+
+impl UiPreset {
+    pub const SELECTABLE: [UiPreset; 5] = [
+        UiPreset::StudioGlass,
+        UiPreset::MinimalOverlay,
+        UiPreset::DeepSlate,
+        UiPreset::DaylightFrost,
+        UiPreset::CompactStreamer,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            UiPreset::StudioGlass => "Studio Glass",
+            UiPreset::MinimalOverlay => "Minimal Overlay",
+            UiPreset::DeepSlate => "Deep Slate",
+            UiPreset::DaylightFrost => "Daylight Frost",
+            UiPreset::CompactStreamer => "Compact Streamer",
+            UiPreset::Custom => "Custom",
+        }
+    }
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            UiPreset::StudioGlass => "AUTO · 78%",
+            UiPreset::MinimalOverlay => "AUTO · 58%",
+            UiPreset::DeepSlate => "DARK · 92%",
+            UiPreset::DaylightFrost => "LIGHT · 82%",
+            UiPreset::CompactStreamer => "DARK · 76%",
+            UiPreset::Custom => "CUSTOM",
+        }
+    }
+
+    pub fn desc(self) -> &'static str {
+        match self {
+            UiPreset::StudioGlass => "Balanced frosted neutral glass with full telemetry and standard strips.",
+            UiPreset::MinimalOverlay => "Ultra-transparent glass letting the background pass through with minimal chrome.",
+            UiPreset::DeepSlate => "Higher-opacity cool slate glass for crisp readability over busy wallpapers.",
+            UiPreset::DaylightFrost => "Bright frosted glass tuned for light desktop themes and daytime clarity.",
+            UiPreset::CompactStreamer => "Tighter channel strips with emerald accents so more inputs fit side-by-side.",
+            UiPreset::Custom => "Customized appearance and layout settings.",
+        }
+    }
+
+    pub fn dot_rgb(self) -> [u8; 3] {
+        match self {
+            UiPreset::StudioGlass => [0x8b, 0x5c, 0xf6],
+            UiPreset::MinimalOverlay => [0x60, 0xa5, 0xfa],
+            UiPreset::DeepSlate => [0x64, 0x74, 0x8b],
+            UiPreset::DaylightFrost => [0x38, 0xbd, 0xf8],
+            UiPreset::CompactStreamer => [0x2e, 0xe6, 0xa6],
+            UiPreset::Custom => [0xa7, 0x8b, 0xfa],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HotkeyAction {
+    ToggleEngine,
+    MuteMaster,
+    MasterVolUp,
+    MasterVolDown,
+    MuteInput1,
+    BypassInput1Fx,
+    ToggleTray,
+}
+
+impl HotkeyAction {
+    pub fn title(self) -> &'static str {
+        match self {
+            HotkeyAction::ToggleEngine => "Start / Stop Audio Engine",
+            HotkeyAction::MuteMaster => "Mute / Unmute Master Output",
+            HotkeyAction::MasterVolUp => "Master Volume +5%",
+            HotkeyAction::MasterVolDown => "Master Volume -5%",
+            HotkeyAction::MuteInput1 => "Mute / Unmute Input 1 (Mic)",
+            HotkeyAction::BypassInput1Fx => "Bypass / Enable Input 1 FX Chain",
+            HotkeyAction::ToggleTray => "Show / Minimize to Tray",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            HotkeyAction::ToggleEngine => "Toggle live WASAPI audio routing and DSP processing on or off.",
+            HotkeyAction::MuteMaster => "Silence or restore the master output stage (compatible with Media Mute key).",
+            HotkeyAction::MasterVolUp => "Step master output level upward (compatible with Volume Up media key).",
+            HotkeyAction::MasterVolDown => "Step master output level downward (compatible with Volume Down media key).",
+            HotkeyAction::MuteInput1 => "Toggle mute on the primary microphone input strip.",
+            HotkeyAction::BypassInput1Fx => "Toggle the DSP FX chain bypass on Input 1.",
+            HotkeyAction::ToggleTray => "Switch between the full mixer window and the compact system tray dock.",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotkeyBinding {
+    pub action: HotkeyAction,
+    pub shortcut: String,
+    #[serde(default)]
+    pub media_key: Option<String>,
+}
+
+pub fn default_hotkeys() -> Vec<HotkeyBinding> {
+    vec![
+        HotkeyBinding {
+            action: HotkeyAction::ToggleEngine,
+            shortcut: "Ctrl+Shift+E".to_string(),
+            media_key: None,
+        },
+        HotkeyBinding {
+            action: HotkeyAction::MuteMaster,
+            shortcut: String::new(),
+            media_key: Some("Volume Mute".to_string()),
+        },
+        HotkeyBinding {
+            action: HotkeyAction::MasterVolUp,
+            shortcut: String::new(),
+            media_key: Some("Volume Up".to_string()),
+        },
+        HotkeyBinding {
+            action: HotkeyAction::MasterVolDown,
+            shortcut: String::new(),
+            media_key: Some("Volume Down".to_string()),
+        },
+        HotkeyBinding {
+            action: HotkeyAction::MuteInput1,
+            shortcut: "Ctrl+Shift+M".to_string(),
+            media_key: None,
+        },
+        HotkeyBinding {
+            action: HotkeyAction::BypassInput1Fx,
+            shortcut: "Ctrl+Shift+F".to_string(),
+            media_key: None,
+        },
+        HotkeyBinding {
+            action: HotkeyAction::ToggleTray,
+            shortcut: "Ctrl+Shift+H".to_string(),
+            media_key: None,
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VstFormat {
+    Vst3,
+    Vst2,
+}
+
+impl VstFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            VstFormat::Vst3 => "VST3",
+            VstFormat::Vst2 => "VST2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VstPluginEntry {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub format: VstFormat,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UpdateSchedule {
+    Startup,
+    Daily,
+    #[default]
+    Weekly,
+    Monthly,
+    Never,
+}
+
+impl UpdateSchedule {
+    pub const ALL: [UpdateSchedule; 5] = [
+        UpdateSchedule::Startup,
+        UpdateSchedule::Daily,
+        UpdateSchedule::Weekly,
+        UpdateSchedule::Monthly,
+        UpdateSchedule::Never,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UpdateSchedule::Startup => "Every Startup",
+            UpdateSchedule::Daily => "Every Day",
+            UpdateSchedule::Weekly => "Every Week",
+            UpdateSchedule::Monthly => "Every Month",
+            UpdateSchedule::Never => "Never",
+        }
+    }
+
+    pub fn desc(self) -> &'static str {
+        match self {
+            UpdateSchedule::Startup => "Check automatically every time the mixer opens.",
+            UpdateSchedule::Daily => "Check at most once every 24 hours.",
+            UpdateSchedule::Weekly => "Check once every 7 days (recommended).",
+            UpdateSchedule::Monthly => "Check once every 30 days.",
+            UpdateSchedule::Never => "Disable automatic background update checks (manual checks still work).",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ReleaseChannel {
+    #[default]
+    Stable,
+    PreRelease,
+}
+
+pub fn default_vst_paths() -> Vec<String> {
+    vec![
+        r"C:\Program Files\Common Files\VST3".to_string(),
+        r"C:\Program Files\VstPlugins".to_string(),
+        r"C:\Program Files (x86)\Steinberg\VstPlugins".to_string(),
+    ]
+}
+
+fn default_ui_zoom() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -320,6 +564,51 @@ pub struct AppConfig {
     pub last_dark_skin: Skin,
     #[serde(default)]
     pub dsp_migrated: bool,
+    // ---- Settings UI v2: Startup/Tray, Presets/Zoom, Hotkeys, Metering, VST, Updates, License ----
+    #[serde(default)]
+    pub launch_on_startup: bool,
+    #[serde(default)]
+    pub startup_delay_secs: u32,
+    #[serde(default = "default_true")]
+    pub minimize_to_tray_on_close: bool,
+    #[serde(default)]
+    pub start_minimized_to_tray: bool,
+    #[serde(default)]
+    pub ui_preset: UiPreset,
+    #[serde(default = "default_ui_zoom")]
+    pub ui_zoom: f32,
+    #[serde(default = "default_true")]
+    pub enable_hotkeys: bool,
+    #[serde(default = "default_true")]
+    pub hardware_media_session: bool,
+    #[serde(default = "default_hotkeys")]
+    pub hotkeys: Vec<HotkeyBinding>,
+    #[serde(default = "default_true")]
+    pub show_top_telemetry_cards: bool,
+    #[serde(default = "default_true")]
+    pub show_signal_path_hint: bool,
+    #[serde(default)]
+    pub compact_strips: bool,
+    #[serde(default = "default_true")]
+    pub peak_hold_marker: bool,
+    #[serde(default = "default_true")]
+    pub remember_mixer_state: bool,
+    #[serde(default = "default_vst_paths")]
+    pub vst_search_paths: Vec<String>,
+    #[serde(default)]
+    pub vst_plugins: Vec<VstPluginEntry>,
+    #[serde(default)]
+    pub update_schedule: UpdateSchedule,
+    #[serde(default)]
+    pub release_channel: ReleaseChannel,
+    #[serde(default)]
+    pub last_update_check: Option<String>,
+    #[serde(default)]
+    pub latest_found_version: Option<String>,
+    #[serde(default)]
+    pub last_update_notes: String,
+    #[serde(default)]
+    pub license_accepted: bool,
 }
 
 impl Default for AppConfig {
@@ -464,6 +753,28 @@ impl Default for AppConfig {
             ambient_backdrop: true,
             last_dark_skin: Skin::StudioGlass,
             dsp_migrated: true,
+            launch_on_startup: false,
+            startup_delay_secs: 0,
+            minimize_to_tray_on_close: true,
+            start_minimized_to_tray: false,
+            ui_preset: UiPreset::StudioGlass,
+            ui_zoom: default_ui_zoom(),
+            enable_hotkeys: true,
+            hardware_media_session: true,
+            hotkeys: default_hotkeys(),
+            show_top_telemetry_cards: true,
+            show_signal_path_hint: true,
+            compact_strips: false,
+            peak_hold_marker: true,
+            remember_mixer_state: true,
+            vst_search_paths: default_vst_paths(),
+            vst_plugins: Vec::new(),
+            update_schedule: UpdateSchedule::Weekly,
+            release_channel: ReleaseChannel::Stable,
+            last_update_check: None,
+            latest_found_version: None,
+            last_update_notes: "Click \"Check for Updates Now\" to check GitHub Releases.".to_string(),
+            license_accepted: false,
         }
     }
 }
@@ -590,6 +901,81 @@ impl AppConfig {
         self.low_gpu_mode = false;
     }
 
+    pub fn apply_ui_preset(&mut self, preset: UiPreset) {
+        self.ui_preset = preset;
+        match preset {
+            UiPreset::StudioGlass => {
+                self.skin = Skin::StudioGlass;
+                self.last_dark_skin = Skin::StudioGlass;
+                self.glass_opacity = 0.78;
+                self.ambient_backdrop = true;
+                self.compact_strips = false;
+                self.show_top_telemetry_cards = true;
+            }
+            UiPreset::MinimalOverlay => {
+                self.skin = Skin::StudioGlass;
+                self.last_dark_skin = Skin::StudioGlass;
+                self.glass_opacity = 0.58;
+                self.ambient_backdrop = true;
+                self.compact_strips = true;
+                self.show_top_telemetry_cards = false;
+            }
+            UiPreset::DeepSlate => {
+                self.skin = Skin::Obsidian;
+                self.last_dark_skin = Skin::Obsidian;
+                self.glass_opacity = 0.92;
+                self.ambient_backdrop = false;
+                self.compact_strips = false;
+            }
+            UiPreset::DaylightFrost => {
+                self.skin = Skin::DaylightGlass;
+                self.glass_opacity = 0.82;
+                self.ambient_backdrop = true;
+                self.compact_strips = false;
+            }
+            UiPreset::CompactStreamer => {
+                self.skin = Skin::AuroraGlass;
+                self.last_dark_skin = Skin::AuroraGlass;
+                self.glass_opacity = 0.76;
+                self.ambient_backdrop = true;
+                self.compact_strips = true;
+                self.show_top_telemetry_cards = true;
+            }
+            UiPreset::Custom => {}
+        }
+        self.dark_mode = self.skin.is_dark();
+    }
+
+    pub fn reset_settings_and_theme(&mut self) {
+        let def = Self::default();
+        self.launch_on_startup = def.launch_on_startup;
+        self.startup_delay_secs = def.startup_delay_secs;
+        self.minimize_to_tray_on_close = def.minimize_to_tray_on_close;
+        self.start_minimized_to_tray = def.start_minimized_to_tray;
+        self.ui_zoom = def.ui_zoom;
+        self.enable_hotkeys = def.enable_hotkeys;
+        self.hardware_media_session = def.hardware_media_session;
+        self.hotkeys = default_hotkeys();
+        self.show_top_telemetry_cards = def.show_top_telemetry_cards;
+        self.show_signal_path_hint = def.show_signal_path_hint;
+        self.compact_strips = def.compact_strips;
+        self.peak_hold_marker = def.peak_hold_marker;
+        self.remember_mixer_state = def.remember_mixer_state;
+        self.show_peak_readout = def.show_peak_readout;
+        self.show_source_badges = def.show_source_badges;
+        self.show_active_glow = def.show_active_glow;
+        self.confirm_delete = def.confirm_delete;
+        self.reset_audio_settings();
+        self.apply_ui_preset(UiPreset::StudioGlass);
+    }
+
+    pub fn clear_saved_mixer_routing(&mut self) {
+        let def = Self::default();
+        self.inputs = def.inputs;
+        self.outputs = def.outputs;
+        self.reset_layout();
+    }
+
     pub fn effective_meter_fps(&self) -> u32 {
         if self.low_gpu_mode {
             self.meter_fps.min(15).max(10)
@@ -645,6 +1031,13 @@ pub fn load_config() -> AppConfig {
         .and_then(|raw| serde_json::from_str::<AppConfig>(&raw).ok())
         .map(|mut cfg| {
             cfg.migrate_dsp();
+            if cfg.hotkeys.is_empty() {
+                cfg.hotkeys = default_hotkeys();
+            }
+            cfg.ui_zoom = cfg.ui_zoom.clamp(0.75, 1.35);
+            if !cfg.remember_mixer_state {
+                cfg.clear_saved_mixer_routing();
+            }
             cfg
         })
         .unwrap_or_default()

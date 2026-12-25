@@ -26,6 +26,7 @@ pub struct ThemeTokens {
     pub knob_border: Color32,
     pub accent_mint: Color32,
     pub accent_secondary: Color32,
+    pub accent_purple: Color32,
     pub ambient_a: [u8; 3],
     pub ambient_b: [u8; 3],
     pub ambient_c: [u8; 3],
@@ -56,6 +57,7 @@ impl ThemeTokens {
                 knob_border: Color32::from_rgba_unmultiplied(0, 0, 0, 120),
                 accent_mint: Color32::from_rgb(0x2e, 0xe6, 0xa6),
                 accent_secondary: Color32::from_rgb(0x22, 0xd3, 0xee),
+                accent_purple: Color32::from_rgb(0x8b, 0x5c, 0xf6),
                 ambient_a: [0x2e, 0xe6, 0xa6],
                 ambient_b: [0x22, 0xd3, 0xee],
                 ambient_c: [0x8b, 0x5c, 0xf6],
@@ -79,6 +81,7 @@ impl ThemeTokens {
                 knob_border: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
                 accent_mint: Color32::from_rgb(0x2e, 0xe6, 0xa6),
                 accent_secondary: Color32::from_rgb(0x22, 0xd3, 0xee),
+                accent_purple: Color32::from_rgb(0x8b, 0x5c, 0xf6),
                 ambient_a: [0x2e, 0xe6, 0xa6],
                 ambient_b: [0x22, 0xd3, 0xee],
                 ambient_c: [0x60, 0xa5, 0xfa],
@@ -102,6 +105,7 @@ impl ThemeTokens {
                 knob_border: Color32::from_rgba_unmultiplied(0, 12, 18, 120),
                 accent_mint: Color32::from_rgb(0x34, 0xd3, 0x99),
                 accent_secondary: Color32::from_rgb(0x38, 0xbd, 0xf8),
+                accent_purple: Color32::from_rgb(0x8b, 0x5c, 0xf6),
                 ambient_a: [0x10, 0xb9, 0x81],
                 ambient_b: [0x0e, 0xa5, 0xe9],
                 ambient_c: [0x14, 0xb8, 0xa6],
@@ -125,6 +129,7 @@ impl ThemeTokens {
                 knob_border: Color32::from_rgba_unmultiplied(15, 5, 30, 120),
                 accent_mint: Color32::from_rgb(0xc0, 0x84, 0xfc),
                 accent_secondary: Color32::from_rgb(0xf4, 0x72, 0xb6),
+                accent_purple: Color32::from_rgb(0xa8, 0x55, 0xf7),
                 ambient_a: [0x93, 0x33, 0xea],
                 ambient_b: [0xec, 0x48, 0x99],
                 ambient_c: [0x3b, 0x82, 0xf6],
@@ -148,6 +153,7 @@ impl ThemeTokens {
                 knob_border: Color32::from_rgb(0xff, 0xff, 0xff),
                 accent_mint: Color32::from_rgb(0x0d, 0x94, 0x88),
                 accent_secondary: Color32::from_rgb(0x25, 0x63, 0xeb),
+                accent_purple: Color32::from_rgb(0x7c, 0x3a, 0xed),
                 ambient_a: [0x2d, 0xd4, 0xbf],
                 ambient_b: [0x60, 0xa5, 0xfa],
                 ambient_c: [0xa7, 0x8b, 0xfa],
@@ -522,13 +528,14 @@ pub fn studio_fader(
     height: f32,
     accent: Option<[u8; 3]>,
     show_corner_peak: bool,
+    show_peak_hold: bool,
     fader_tip: &str,
     tokens: ThemeTokens,
 ) -> bool {
     let width = avail_w.max(66.0);
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, height.max(96.0)), Sense::click_and_drag());
-    let _id = ui.make_persistent_id(id_source);
+    let fader_id = ui.make_persistent_id(id_source);
 
     let mut changed = false;
     let pad_y = 10.0;
@@ -593,6 +600,41 @@ pub fn studio_fader(
             Pos2::new(track_rect.right(), track_bottom),
         );
         painter.rect_filled(fill_rect, CornerRadius::same(2), fill_color);
+    }
+
+    if show_peak_hold {
+        let now_sec = ui.input(|i| i.time);
+        let hold_id = fader_id.with("peak_hold");
+        let (mut hold_db, mut hold_ts) = ui
+            .data(|d| d.get_temp::<(f32, f64)>(hold_id))
+            .unwrap_or((-60.0, now_sec));
+        let cur_db = if peak_linear > 0.0004 { peak_db } else { -60.0 };
+        if cur_db >= hold_db {
+            hold_db = cur_db;
+            hold_ts = now_sec;
+        } else {
+            let age = (now_sec - hold_ts).max(0.0) as f32;
+            if age > 0.85 {
+                hold_db = (hold_db - (age - 0.85) * 18.0).max(cur_db).max(-60.0);
+                hold_ts = now_sec - 0.85;
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(hold_id, (hold_db, hold_ts)));
+        if hold_db > -58.5 {
+            let hy = track_bottom - db_to_norm(hold_db) * track_h;
+            let hold_col = if hold_db >= -1.0 {
+                Color32::from_rgb(0xf8, 0x71, 0x71)
+            } else {
+                tokens.text_strong.linear_multiply(0.85)
+            };
+            painter.line_segment(
+                [
+                    Pos2::new(track_rect.left() - 1.5, hy),
+                    Pos2::new(track_rect.right() + 1.5, hy),
+                ],
+                Stroke::new(1.5_f32, hold_col),
+            );
+        }
     }
 
     let ticks: [(f32, &str); 7] = [
@@ -1654,4 +1696,141 @@ pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
         tokens.text_weak.linear_multiply(0.55),
     );
 }
+
+/// Crisp iOS-style purple toggle switch used throughout the Settings view.
+pub fn ios_toggle_switch(ui: &mut Ui, value: &mut bool, tokens: ThemeTokens) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::click());
+    if response.clicked() {
+        *value = !*value;
+    }
+    let painter = ui.painter_at(rect);
+
+    let bg = if *value {
+        if response.hovered() {
+            blend(tokens.accent_purple, Color32::WHITE, 0.14)
+        } else {
+            tokens.accent_purple
+        }
+    } else if response.hovered() {
+        blend(tokens.bg_inset, tokens.text_strong, 0.12)
+    } else {
+        tokens.bg_inset
+    };
+    let border = if *value {
+        tokens.accent_purple
+    } else {
+        tokens.border
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(10), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(10),
+        Stroke::new(1.0_f32, border),
+        StrokeKind::Inside,
+    );
+
+    let cx = if *value {
+        rect.right() - 10.0
+    } else {
+        rect.left() + 10.0
+    };
+    painter.circle_filled(
+        Pos2::new(cx, rect.center().y),
+        7.0,
+        if *value {
+            Color32::WHITE
+        } else {
+            tokens.text_mid
+        },
+    );
+    response
+}
+
+/// Purple-highlighted navigation pill button matching the Settings sub-tabs.
+pub fn purple_tab_pill(
+    ui: &mut Ui,
+    label: &str,
+    active: bool,
+    height: f32,
+    tokens: ThemeTokens,
+) -> Response {
+    let font = FontId::proportional(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), tokens.text_strong);
+    let w = (galley.size().x + 24.0).max(76.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
+    let painter = ui.painter_at(rect);
+
+    let bg = if active {
+        blend(tokens.bg_card, tokens.accent_purple, 0.24)
+    } else if response.hovered() {
+        blend(tokens.bg_inset, tokens.text_strong, 0.08)
+    } else {
+        blend(tokens.bg_inset, tokens.bg_card, 0.50)
+    };
+    let border = if active {
+        tokens.accent_purple
+    } else if response.hovered() {
+        tokens.text_weak
+    } else {
+        tokens.border
+    };
+    let fg = if active {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(7), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(7),
+        Stroke::new(1.0_f32, border),
+        StrokeKind::Inside,
+    );
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, fg);
+    response
+}
+
+/// Compact pill badge (e.g. `NATIVE`, `Active`, `VST3: 0`, `Up to Date`, `MIT License`).
+pub fn status_badge_pill(
+    ui: &mut Ui,
+    text: &str,
+    accent: Color32,
+    filled: bool,
+    tokens: ThemeTokens,
+) {
+    let font = FontId::proportional(9.8);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), accent);
+    let w = galley.size().x + 14.0;
+    let h = 19.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter_at(rect);
+
+    let bg = if filled {
+        blend(tokens.bg_inset, accent, 0.25)
+    } else {
+        blend(tokens.bg_inset, accent, 0.10)
+    };
+    let border = accent.linear_multiply(if filled { 0.85 } else { 0.45 });
+    let fg = if filled {
+        tokens.text_strong
+    } else {
+        blend(tokens.text_mid, accent, 0.65)
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(9), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(9),
+        Stroke::new(1.0_f32, border),
+        StrokeKind::Inside,
+    );
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, font, fg);
+}
+
 

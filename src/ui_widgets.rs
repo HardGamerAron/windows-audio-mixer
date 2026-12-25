@@ -7,6 +7,7 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2,
 };
 
+#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub struct ThemeTokens {
     pub dark: bool,

@@ -1,5 +1,6 @@
 use crate::model::{HotkeyAction, Language, MeterDecay, Skin, UiPreset, UpdateSchedule};
 
+#[allow(dead_code)]
 pub struct Strings {
     pub lang: Language,
     pub tab_mixer: &'static str,

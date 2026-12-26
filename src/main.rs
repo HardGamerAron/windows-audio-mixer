@@ -10,6 +10,7 @@ mod nodes;
 mod i18n;
 mod model;
 mod settings_ui;
+mod tray;
 mod ui_widgets;
 
 use app::MixerApp;

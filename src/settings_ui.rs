@@ -694,28 +694,12 @@ fn draw_general_subtab(
 
                     if switch_row(
                         ui,
-                        tr.min_to_tray_x,
-                        tr.min_to_tray_x_desc,
-                        &mut cfg.minimize_to_tray_on_close,
-                        tokens,
-                    ) {
-                        out.layout_dirty = true;
-                    }
-                    ui.add_space(8.0);
-
-                    if switch_row(
-                        ui,
                         tr.start_min_tray,
                         tr.start_min_tray_desc,
                         &mut cfg.start_minimized_to_tray,
                         tokens,
                     ) {
                         out.layout_dirty = true;
-                    }
-                    ui.add_space(10.0);
-
-                    if ui.button(tr.min_tray_now).clicked() {
-                        out.minimize_to_tray_now = true;
                     }
                 },
             );

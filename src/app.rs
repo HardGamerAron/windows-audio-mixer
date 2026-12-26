@@ -65,6 +65,8 @@ pub struct MixerApp {
     base_ppp: Option<f32>,
     startup_pending_until: Option<Instant>,
     tray_mode: bool,
+    tray_hidden: bool,
+    tray: crate::tray::TrayHandle,
     last_window_size: Vec2,
 }
 
@@ -91,12 +93,17 @@ impl MixerApp {
             settings_ui.trigger_update_check(&config);
         }
 
-        let start_tray = config.start_minimized_to_tray && config.minimize_to_tray_on_close;
-        if start_tray {
+        let init_tr = Strings::for_lang(config.language);
+        let tray = crate::tray::TrayHandle::spawn(
+            cc.egui_ctx.clone(),
+            include_bytes!("../assets/icon_64.rgba"),
+            init_tr.tray_restore,
+            init_tr.tray_exit,
+        );
+        let start_hidden = config.start_minimized_to_tray;
+        if start_hidden {
             cc.egui_ctx
-                .send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(320.0, 130.0)));
-            cc.egui_ctx
-                .send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
+                .send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
 
         // Background wake thread: stops GPU redraws completely (0% GPU) when audio is silent.
@@ -161,7 +168,9 @@ impl MixerApp {
             settings_ui,
             base_ppp: None,
             startup_pending_until,
-            tray_mode: start_tray,
+            tray_mode: false,
+            tray_hidden: start_hidden,
+            tray,
             last_window_size: Vec2::new(1380.0, 820.0),
         }
     }
@@ -223,6 +232,25 @@ impl MixerApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(640.0, 460.0)));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.last_window_size));
         }
+    }
+
+    fn hide_to_tray(&mut self, ctx: &egui::Context) {
+        self.tray_mode = false;
+        self.header_popup = HeaderPopup::None;
+        if self.tray.is_active() {
+            self.tray_hidden = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+    }
+
+    fn restore_from_tray(&mut self, ctx: &egui::Context) {
+        self.tray_hidden = false;
+        self.tray_mode = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     fn process_hotkeys(&mut self, ctx: &egui::Context) {
@@ -292,10 +320,10 @@ impl MixerApp {
                     }
                 }
                 HotkeyAction::ToggleTray => {
-                    if self.tray_mode {
-                        self.exit_tray_mode(ctx);
+                    if self.tray_hidden || self.tray_mode {
+                        self.restore_from_tray(ctx);
                     } else {
-                        self.enter_tray_mode(ctx);
+                        self.hide_to_tray(ctx);
                     }
                 }
             }
@@ -668,11 +696,7 @@ impl MixerApp {
                         if window_control_button(ui, WinBtnKind::Close, tr.win_close, tokens)
                             .clicked()
                         {
-                            if self.config.minimize_to_tray_on_close {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                            } else {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
+                            self.hide_to_tray(ctx);
                         }
                         let max_kind = if is_maximized {
                             WinBtnKind::Restore
@@ -1901,7 +1925,7 @@ impl MixerApp {
             ctx.copy_text(txt);
         }
         if out.minimize_to_tray_now {
-            self.enter_tray_mode(ctx);
+            self.hide_to_tray(ctx);
         }
         if out.restart_needed {
             self.restart_engine_if_running();
@@ -2511,6 +2535,17 @@ fn latency_kv_row(ui: &mut egui::Ui, label: &str, ms: f32, strong: bool, tokens:
 
 impl eframe::App for MixerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        while let Some(action) = self.tray.try_recv() {
+            match action {
+                crate::tray::TrayAction::Restore => self.restore_from_tray(ctx),
+                crate::tray::TrayAction::Quit => {
+                    self.tray.shutdown();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            }
+        }
+
         // Pending startup delay for audio engine
         if let Some(deadline) = self.startup_pending_until {
             if Instant::now() >= deadline {
@@ -2597,6 +2632,7 @@ impl eframe::App for MixerApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.tray.shutdown();
         self.watcher_stop.store(true, Ordering::Relaxed);
         self.engine.stop();
         save_config(&self.config);

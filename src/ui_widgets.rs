@@ -714,7 +714,7 @@ pub fn studio_fader(
     changed
 }
 
-fn consume_scroll_steps(ui: &mut Ui, acc_id: egui::Id) -> i32 {
+pub fn consume_scroll_steps(ui: &mut Ui, acc_id: egui::Id) -> i32 {
     let mut discrete_steps = 0i32;
     let mut point_dy = 0.0_f32;
     let mut saw_vertical = false;

@@ -5,11 +5,11 @@ use crate::model::{
     Language, MeterDecay, ReleaseChannel, Skin, UiPreset, UpdateSchedule, VstFormat, VstPluginEntry,
 };
 use crate::ui_widgets::{
-    blend, ios_toggle_switch, paint_glass_sheen, pill_action_button, purple_tab_pill, rgb,
-    status_badge_pill, ThemeTokens,
+    blend, consume_scroll_steps, ios_toggle_switch, paint_glass_sheen, pill_action_button,
+    purple_tab_pill, rgb, status_badge_pill, ThemeTokens,
 };
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Margin, RichText, Stroke, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 use std::path::Path;
 use std::sync::mpsc;
@@ -804,11 +804,133 @@ fn draw_general_subtab(
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
+                            let sw = ui.available_width();
+                            ui.vertical(|ui| {
+                                ui.set_width(sw);
+                                ui.set_max_width(sw);
+                                let cb_w = 136.0_f32.min((sw * 0.56).max(96.0));
+                                let lbl_w = (sw - cb_w - 8.0).max(60.0);
+                                let stacked = sw < 210.0;
+                                if stacked {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(tr.skin)
+                                                .size(11.0)
+                                                .strong()
+                                                .color(tokens.text_strong),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(3.0);
+                                }
+                                ui.horizontal(|ui| {
+                                    if !stacked {
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(lbl_w, 0.0),
+                                            egui::Layout::top_down(Align::Min),
+                                            |ui| {
+                                                ui.set_max_width(lbl_w);
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(tr.skin)
+                                                            .size(11.0)
+                                                            .strong()
+                                                            .color(tokens.text_strong),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            },
+                                        );
+                                    }
+                                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                        egui::ComboBox::from_id_salt("cfg_skin")
+                                            .width(if stacked { sw } else { cb_w })
+                                            .selected_text(tr.skin_label(cfg.skin))
+                                            .show_ui(ui, |ui| {
+                                                for s in Skin::ALL {
+                                                    if ui
+                                                        .selectable_value(
+                                                            &mut cfg.skin,
+                                                            s,
+                                                            tr.skin_label(s),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        if s.is_dark() {
+                                                            cfg.last_dark_skin = s;
+                                                        }
+                                                        cfg.dark_mode = s.is_dark();
+                                                        cfg.ui_preset = UiPreset::Custom;
+                                                        out.apply_visuals = true;
+                                                        out.layout_dirty = true;
+                                                    }
+                                                }
+                                            });
+                                    });
+                                });
+                                if cfg.skin.is_glass() {
+                                    ui.add_space(6.0);
+                                    if ui
+                                        .checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop)
+                                        .changed()
+                                    {
+                                        cfg.ui_preset = UiPreset::Custom;
+                                        out.layout_dirty = true;
+                                    }
+                                    ui.add_space(3.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(tr.glass_opacity)
+                                                .size(10.0)
+                                                .color(tokens.text_mid),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.scope(|ui| {
+                                        let rail_col = blend(tokens.bg_inset, tokens.text_weak, 0.34);
+                                        ui.visuals_mut().widgets.inactive.bg_fill = rail_col;
+                                        ui.visuals_mut().widgets.inactive.weak_bg_fill = rail_col;
+                                        ui.spacing_mut().slider_width = (sw - 54.0).max(80.0);
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(&mut cfg.glass_opacity, 0.55..=1.0)
+                                                    .custom_formatter(|v, _| {
+                                                        format!("{:.0}%", v * 100.0)
+                                                    }),
+                                            )
+                                            .changed()
+                                        {
+                                            cfg.ui_preset = UiPreset::Custom;
+                                            out.apply_visuals = true;
+                                            out.layout_dirty = true;
+                                        }
+                                    });
+                                }
+                            });
+                        });
+
+                    ui.add_space(6.0);
+                    let zoom_buf_id = ui.make_persistent_id("zoom_pct_input_buf");
+                    let zoom_last_id = ui.make_persistent_id("zoom_pct_last_val");
+                    let cur_pct = (cfg.ui_zoom.clamp(0.75, 1.35) * 100.0).round() as i32;
+                    let mut zoom_buf: String = ui
+                        .data_mut(|d| d.get_temp::<String>(zoom_buf_id))
+                        .unwrap_or_else(|| cur_pct.to_string());
+                    let last_pct: i32 = ui
+                        .data_mut(|d| d.get_temp::<i32>(zoom_last_id))
+                        .unwrap_or(cur_pct);
+
+                    let zoom_frame = egui::Frame::new()
+                        .fill(tokens.bg_inset)
+                        .stroke(Stroke::new(1.0_f32, tokens.border))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
                             let zw = ui.available_width();
                             ui.vertical(|ui| {
                                 ui.set_width(zw);
                                 ui.set_max_width(zw);
-                                ui.horizontal_wrapped(|ui| {
+                                ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 2.0);
                                     ui.label(
                                         RichText::new(tr.zoom_title)
@@ -816,32 +938,213 @@ fn draw_general_subtab(
                                             .strong()
                                             .color(tokens.text_strong),
                                     );
-                                    status_badge_pill(
-                                        ui,
-                                        &format!("{:.0}%", cfg.ui_zoom * 100.0),
-                                        tokens.text_mid,
-                                        false,
-                                        tokens,
-                                    );
-                                    if ui.small_button("100%").clicked() {
-                                        cfg.ui_zoom = 1.0;
-                                        out.layout_dirty = true;
-                                    }
+                                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                        let is_default = (cfg.ui_zoom - 1.0).abs() < 0.005;
+                                        let reset_col = if is_default {
+                                            tokens.text_weak
+                                        } else {
+                                            tokens.text_strong
+                                        };
+                                        let reset_btn = egui::Button::new(
+                                            RichText::new("↺ 100%").size(9.5).color(reset_col),
+                                        )
+                                        .fill(if is_default {
+                                            tokens.bg_card
+                                        } else {
+                                            blend(tokens.bg_inset, tokens.accent_purple, 0.25)
+                                        })
+                                        .stroke(Stroke::new(
+                                            1.0_f32,
+                                            if is_default {
+                                                tokens.border
+                                            } else {
+                                                tokens.accent_purple
+                                            },
+                                        ))
+                                        .corner_radius(CornerRadius::same(5))
+                                        .min_size(Vec2::new(0.0, 20.0));
+                                        if ui.add_enabled(!is_default, reset_btn).clicked() {
+                                            cfg.ui_zoom = 1.0;
+                                            zoom_buf = "100".to_string();
+                                            out.layout_dirty = true;
+                                        }
+
+                                        ui.label(
+                                            RichText::new("%")
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(tokens.text_mid),
+                                        );
+                                        let te_resp = ui.add(
+                                            egui::TextEdit::singleline(&mut zoom_buf)
+                                                .id(zoom_buf_id.with("edit"))
+                                                .desired_width(40.0)
+                                                .horizontal_align(Align::Center)
+                                                .font(FontId::monospace(10.5))
+                                                .text_color(tokens.text_strong)
+                                                .margin(Margin::symmetric(4, 2)),
+                                        );
+                                        if !te_resp.has_focus()
+                                            && !te_resp.lost_focus()
+                                            && last_pct != cur_pct
+                                        {
+                                            zoom_buf = cur_pct.to_string();
+                                        }
+                                        if te_resp.has_focus() {
+                                            let shift = ui.input(|i| i.modifiers.shift);
+                                            let step = if shift { 5 } else { 1 };
+                                            let up = ui.input(|i| i.key_pressed(egui::Key::ArrowUp));
+                                            let dn = ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+                                            if up || dn {
+                                                let base = (cfg.ui_zoom * 100.0).round() as i32;
+                                                let next = (base + if up { step } else { -step })
+                                                    .clamp(75, 135);
+                                                cfg.ui_zoom = (next as f32) / 100.0;
+                                                zoom_buf = next.to_string();
+                                                out.layout_dirty = true;
+                                            }
+                                        }
+                                        let enter_hit =
+                                            ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                        if te_resp.lost_focus() || (te_resp.has_focus() && enter_hit)
+                                        {
+                                            let cleaned = zoom_buf
+                                                .trim()
+                                                .trim_end_matches('%')
+                                                .trim()
+                                                .replace(',', ".");
+                                            if let Ok(val) = cleaned.parse::<f32>() {
+                                                if val.is_finite() {
+                                                    let clamped = val.clamp(75.0, 135.0).round();
+                                                    cfg.ui_zoom = clamped / 100.0;
+                                                    zoom_buf = format!("{clamped:.0}");
+                                                    out.layout_dirty = true;
+                                                } else {
+                                                    zoom_buf = cur_pct.to_string();
+                                                }
+                                            } else {
+                                                zoom_buf = cur_pct.to_string();
+                                            }
+                                        }
+                                    });
                                 });
-                                ui.add_space(4.0);
-                                ui.spacing_mut().slider_width = zw.max(60.0);
-                                let sl = ui.add(
-                                    egui::Slider::new(&mut cfg.ui_zoom, 0.75..=1.35)
-                                        .step_by(0.05)
-                                        .show_value(false),
+
+                                ui.add_space(6.0);
+                                let slider_h = 22.0_f32;
+                                let (s_rect, sl_resp) = ui.allocate_exact_size(
+                                    Vec2::new(zw, slider_h),
+                                    Sense::click_and_drag(),
                                 );
-                                if sl.double_clicked() {
+                                let pad_x = 8.0_f32;
+                                let rail_left = s_rect.left() + pad_x;
+                                let rail_right = (s_rect.right() - pad_x).max(rail_left + 12.0);
+                                let rail_w = rail_right - rail_left;
+                                let rail_y = s_rect.center().y;
+                                let rail_h = 6.0_f32;
+
+                                if sl_resp.double_clicked() {
                                     cfg.ui_zoom = 1.0;
+                                    zoom_buf = "100".to_string();
                                     out.layout_dirty = true;
-                                } else if sl.changed() {
-                                    out.layout_dirty = true;
+                                } else if sl_resp.dragged() || sl_resp.clicked() {
+                                    if let Some(pos) = sl_resp.interact_pointer_pos() {
+                                        let t = ((pos.x - rail_left) / rail_w).clamp(0.0, 1.0);
+                                        let raw_pct = (75.0 + t * 60.0).round().clamp(75.0, 135.0);
+                                        let next = raw_pct / 100.0;
+                                        if (next - cfg.ui_zoom).abs() > 0.001 {
+                                            cfg.ui_zoom = next;
+                                            zoom_buf = format!("{raw_pct:.0}");
+                                            out.layout_dirty = true;
+                                        }
+                                    }
                                 }
-                                ui.add_space(2.0);
+
+                                let norm = ((cfg.ui_zoom.clamp(0.75, 1.35) - 0.75) / 0.60)
+                                    .clamp(0.0, 1.0);
+                                let thumb_x = rail_left + norm * rail_w;
+                                let unity_x = rail_left + (0.25 / 0.60) * rail_w;
+                                let painter = ui.painter_at(s_rect);
+
+                                let rail_rect = Rect::from_min_max(
+                                    Pos2::new(rail_left, rail_y - rail_h * 0.5),
+                                    Pos2::new(rail_right, rail_y + rail_h * 0.5),
+                                );
+                                painter.rect(
+                                    rail_rect,
+                                    CornerRadius::same(3),
+                                    blend(tokens.bg_inset, tokens.text_weak, 0.30),
+                                    Stroke::new(1.0_f32, tokens.border),
+                                    egui::StrokeKind::Inside,
+                                );
+
+                                if thumb_x > rail_left + 1.0 {
+                                    let fill_rect = Rect::from_min_max(
+                                        Pos2::new(rail_left, rail_y - rail_h * 0.5),
+                                        Pos2::new(thumb_x, rail_y + rail_h * 0.5),
+                                    );
+                                    painter.rect_filled(
+                                        fill_rect,
+                                        CornerRadius::same(3),
+                                        tokens.accent_purple,
+                                    );
+                                }
+
+                                // 100% unity marker tick
+                                painter.line_segment(
+                                    [
+                                        Pos2::new(unity_x, rail_y - rail_h * 0.5 - 3.0),
+                                        Pos2::new(unity_x, rail_y + rail_h * 0.5 + 3.0),
+                                    ],
+                                    Stroke::new(1.25_f32, tokens.text_weak),
+                                );
+
+                                let active_thumb = sl_resp.hovered() || sl_resp.dragged();
+                                let thumb_r = if active_thumb { 8.0 } else { 7.0 };
+                                let thumb_center = Pos2::new(thumb_x, rail_y);
+                                painter.circle_filled(thumb_center, thumb_r, tokens.text_strong);
+                                painter.circle_stroke(
+                                    thumb_center,
+                                    thumb_r,
+                                    Stroke::new(
+                                        if active_thumb { 2.0_f32 } else { 1.5_f32 },
+                                        if active_thumb {
+                                            tokens.accent_purple
+                                        } else {
+                                            tokens.border
+                                        },
+                                    ),
+                                );
+
+                                // Micro scale ticks (75% / 100% / 135%)
+                                let (tick_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(zw, 11.0),
+                                    Sense::hover(),
+                                );
+                                let tp = ui.painter_at(tick_rect);
+                                let font = FontId::monospace(8.5);
+                                tp.text(
+                                    Pos2::new(rail_left, tick_rect.top()),
+                                    egui::Align2::LEFT_TOP,
+                                    "75%",
+                                    font.clone(),
+                                    tokens.text_weak,
+                                );
+                                tp.text(
+                                    Pos2::new(unity_x, tick_rect.top()),
+                                    egui::Align2::CENTER_TOP,
+                                    "100%",
+                                    font.clone(),
+                                    tokens.text_mid,
+                                );
+                                tp.text(
+                                    Pos2::new(rail_right, tick_rect.top()),
+                                    egui::Align2::RIGHT_TOP,
+                                    "135%",
+                                    font,
+                                    tokens.text_weak,
+                                );
+
+                                ui.add_space(3.0);
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(tr.zoom_desc)
@@ -852,6 +1155,28 @@ fn draw_general_subtab(
                                 );
                             });
                         });
+
+                    if ui.rect_contains_pointer(zoom_frame.response.rect)
+                        && !ui.memory(|m| m.any_popup_open())
+                    {
+                        let steps =
+                            consume_scroll_steps(ui, ui.make_persistent_id("zoom_scroll_acc"));
+                        if steps != 0 {
+                            let shift = ui.input(|i| i.modifiers.shift);
+                            let step_pct = if shift { 1 } else { 5 };
+                            let base_pct = (cfg.ui_zoom * 100.0).round() as i32;
+                            let next_pct = (base_pct + steps * step_pct).clamp(75, 135);
+                            cfg.ui_zoom = (next_pct as f32) / 100.0;
+                            zoom_buf = next_pct.to_string();
+                            out.layout_dirty = true;
+                        }
+                    }
+
+                    let final_pct = (cfg.ui_zoom.clamp(0.75, 1.35) * 100.0).round() as i32;
+                    ui.data_mut(|d| {
+                        d.insert_temp(zoom_buf_id, zoom_buf);
+                        d.insert_temp(zoom_last_id, final_pct);
+                    });
                 },
             );
         };
@@ -1281,42 +1606,6 @@ fn draw_general_subtab(
                             });
                     });
                 });
-                ui.add_space(4.0);
-
-                if stacked {
-                    ui.add(egui::Label::new(RichText::new(tr.skin).color(tokens.text_mid)).wrap());
-                }
-                ui.horizontal(|ui| {
-                    if !stacked {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(lbl_w, 0.0),
-                            egui::Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_max_width(lbl_w);
-                                ui.add(egui::Label::new(RichText::new(tr.skin).color(tokens.text_mid)).wrap());
-                            },
-                        );
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        egui::ComboBox::from_id_salt("cfg_skin")
-                            .width(if stacked { row_w } else { cb_w })
-                            .selected_text(tr.skin_label(cfg.skin))
-                            .show_ui(ui, |ui| {
-                                for s in Skin::ALL {
-                                    if ui.selectable_value(&mut cfg.skin, s, tr.skin_label(s)).changed() {
-                                        if s.is_dark() {
-                                            cfg.last_dark_skin = s;
-                                        }
-                                        cfg.dark_mode = s.is_dark();
-                                        cfg.ui_preset = UiPreset::Custom;
-                                        out.apply_visuals = true;
-                                        out.layout_dirty = true;
-                                    }
-                                }
-                            });
-                    });
-                });
-
                 ui.add_space(6.0);
                 if ui.checkbox(&mut cfg.limiter_enabled, tr.limiter_enabled).changed() {
                     out.audio_dirty = true;
@@ -1326,26 +1615,6 @@ fn draw_general_subtab(
                 }
                 if ui.checkbox(&mut cfg.low_gpu_mode, tr.low_gpu_mode).changed() {
                     out.layout_dirty = true;
-                }
-                if cfg.skin.is_glass() {
-                    if ui.checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop).changed() {
-                        cfg.ui_preset = UiPreset::Custom;
-                        out.layout_dirty = true;
-                    }
-                    ui.add_space(2.0);
-                    ui.add(egui::Label::new(RichText::new(tr.glass_opacity).size(10.0).color(tokens.text_mid)).wrap());
-                    ui.spacing_mut().slider_width = (row_w - 58.0).max(80.0);
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut cfg.glass_opacity, 0.55..=1.0)
-                                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
-                        )
-                        .changed()
-                    {
-                        cfg.ui_preset = UiPreset::Custom;
-                        out.apply_visuals = true;
-                        out.layout_dirty = true;
-                    }
                 }
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(RichText::new(tr.default_in_width).size(10.0).color(tokens.text_mid)).wrap());

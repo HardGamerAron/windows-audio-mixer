@@ -728,11 +728,11 @@ fn draw_general_subtab(
                 w,
                 tr.presets_title,
                 tr.presets_subtitle,
-                Some(tr.preset_title(cfg.ui_preset)),
+                Some(tr.skin_label(cfg.skin)),
                 tokens,
                 |ui| {
-                    for preset in UiPreset::SELECTABLE {
-                        let active = cfg.ui_preset == preset;
+                    for s in Skin::ALL {
+                        let active = cfg.skin == s;
                         let bg = if active {
                             blend(tokens.bg_inset, tokens.accent_purple, 0.22)
                         } else {
@@ -762,16 +762,16 @@ fn draw_general_subtab(
                                         ui.painter().circle_filled(
                                             dr.center(),
                                             3.6,
-                                            rgb(preset.dot_rgb()),
+                                            rgb(s.dot_rgb()),
                                         );
                                         ui.label(
-                                            RichText::new(tr.preset_title(preset))
+                                            RichText::new(tr.skin_label(s))
                                                 .size(11.0)
                                                 .strong()
                                                 .color(tokens.text_strong),
                                         );
                                         ui.label(
-                                            RichText::new(preset.tag())
+                                            RichText::new(s.tag())
                                                 .monospace()
                                                 .size(9.0)
                                                 .color(tokens.text_weak),
@@ -779,7 +779,7 @@ fn draw_general_subtab(
                                     });
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(tr.preset_desc(preset))
+                                            RichText::new(tr.skin_desc(s))
                                                 .size(9.5)
                                                 .color(tokens.text_weak),
                                         )
@@ -790,86 +790,30 @@ fn draw_general_subtab(
                             .response
                             .interact(egui::Sense::click());
                         if resp.clicked() {
-                            cfg.apply_ui_preset(preset);
+                            cfg.skin = s;
+                            if s.is_dark() {
+                                cfg.last_dark_skin = s;
+                            }
+                            cfg.dark_mode = s.is_dark();
+                            cfg.ui_preset = UiPreset::Custom;
                             out.apply_visuals = true;
                             out.layout_dirty = true;
                         }
                         ui.add_space(4.0);
                     }
 
-                    ui.add_space(4.0);
-                    egui::Frame::new()
-                        .fill(tokens.bg_inset)
-                        .stroke(Stroke::new(1.0_f32, tokens.border))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            let sw = ui.available_width();
-                            ui.vertical(|ui| {
-                                ui.set_width(sw);
-                                ui.set_max_width(sw);
-                                let cb_w = 136.0_f32.min((sw * 0.56).max(96.0));
-                                let lbl_w = (sw - cb_w - 8.0).max(60.0);
-                                let stacked = sw < 210.0;
-                                if stacked {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(tr.skin)
-                                                .size(11.0)
-                                                .strong()
-                                                .color(tokens.text_strong),
-                                        )
-                                        .wrap(),
-                                    );
-                                    ui.add_space(3.0);
-                                }
-                                ui.horizontal(|ui| {
-                                    if !stacked {
-                                        ui.allocate_ui_with_layout(
-                                            Vec2::new(lbl_w, 0.0),
-                                            egui::Layout::top_down(Align::Min),
-                                            |ui| {
-                                                ui.set_max_width(lbl_w);
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(tr.skin)
-                                                            .size(11.0)
-                                                            .strong()
-                                                            .color(tokens.text_strong),
-                                                    )
-                                                    .wrap(),
-                                                );
-                                            },
-                                        );
-                                    }
-                                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                        egui::ComboBox::from_id_salt("cfg_skin")
-                                            .width(if stacked { sw } else { cb_w })
-                                            .selected_text(tr.skin_label(cfg.skin))
-                                            .show_ui(ui, |ui| {
-                                                for s in Skin::ALL {
-                                                    if ui
-                                                        .selectable_value(
-                                                            &mut cfg.skin,
-                                                            s,
-                                                            tr.skin_label(s),
-                                                        )
-                                                        .changed()
-                                                    {
-                                                        if s.is_dark() {
-                                                            cfg.last_dark_skin = s;
-                                                        }
-                                                        cfg.dark_mode = s.is_dark();
-                                                        cfg.ui_preset = UiPreset::Custom;
-                                                        out.apply_visuals = true;
-                                                        out.layout_dirty = true;
-                                                    }
-                                                }
-                                            });
-                                    });
-                                });
-                                if cfg.skin.is_glass() {
-                                    ui.add_space(6.0);
+                    if cfg.skin.is_glass() {
+                        ui.add_space(2.0);
+                        egui::Frame::new()
+                            .fill(tokens.bg_inset)
+                            .stroke(Stroke::new(1.0_f32, tokens.border))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                let sw = ui.available_width();
+                                ui.vertical(|ui| {
+                                    ui.set_width(sw);
+                                    ui.set_max_width(sw);
                                     if ui
                                         .checkbox(&mut cfg.ambient_backdrop, tr.ambient_backdrop)
                                         .changed()
@@ -877,7 +821,7 @@ fn draw_general_subtab(
                                         cfg.ui_preset = UiPreset::Custom;
                                         out.layout_dirty = true;
                                     }
-                                    ui.add_space(3.0);
+                                    ui.add_space(4.0);
                                     ui.add(
                                         egui::Label::new(
                                             RichText::new(tr.glass_opacity)
@@ -905,9 +849,9 @@ fn draw_general_subtab(
                                             out.layout_dirty = true;
                                         }
                                     });
-                                }
+                                });
                             });
-                        });
+                    }
 
                     ui.add_space(6.0);
                     let zoom_buf_id = ui.make_persistent_id("zoom_pct_input_buf");

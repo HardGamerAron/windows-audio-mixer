@@ -60,6 +60,26 @@ impl Skin {
     pub fn is_glass(self) -> bool {
         !matches!(self, Skin::Obsidian)
     }
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            Skin::StudioGlass => "GLASS · DARK",
+            Skin::Obsidian => "FLAT · DARK",
+            Skin::AuroraGlass => "GLASS · TEAL",
+            Skin::MidnightViolet => "GLASS · VIOLET",
+            Skin::DaylightGlass => "GLASS · LIGHT",
+        }
+    }
+
+    pub fn dot_rgb(self) -> [u8; 3] {
+        match self {
+            Skin::StudioGlass => [0x64, 0x74, 0x8b],
+            Skin::Obsidian => [0x94, 0xa3, 0xb8],
+            Skin::AuroraGlass => [0x14, 0xb8, 0xa6],
+            Skin::MidnightViolet => [0xa8, 0x55, 0xf7],
+            Skin::DaylightGlass => [0x38, 0xbd, 0xf8],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

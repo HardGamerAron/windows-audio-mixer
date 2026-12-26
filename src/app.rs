@@ -669,7 +669,7 @@ impl MixerApp {
                             .clicked()
                         {
                             if self.config.minimize_to_tray_on_close {
-                                self.enter_tray_mode(ctx);
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                             } else {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }

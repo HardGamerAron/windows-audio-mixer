@@ -1,12 +1,14 @@
 use crate::audio::AudioEngine;
 use crate::i18n::Strings;
 use crate::model::{
-    config_path, default_hotkeys, gain_to_db, load_config, save_config, AppConfig, HotkeyAction,
-    Language, MeterDecay, ReleaseChannel, Skin, UiPreset, UpdateSchedule, VstFormat, VstPluginEntry,
+    bus_rgb, config_path, default_eq_bands, default_hotkeys, gain_to_db, load_config, save_config,
+    AppConfig, HotkeyAction, InputChannel, InputFx, Language, MeterDecay, OutputBus,
+    ReleaseChannel, Skin, UiPreset, UpdateSchedule, VstFormat, VstPluginEntry, DEFAULT_DEVICE_ID,
+    TEST_TONE_ID, VIRTUAL_APP_CAPTURE_ID, VIRTUAL_SILENT_ID,
 };
 use crate::ui_widgets::{
     blend, consume_scroll_steps, ios_toggle_switch, paint_glass_sheen, pill_action_button,
-    purple_tab_pill, rgb, status_badge_pill, ThemeTokens,
+    purple_tab_pill, rgb, status_badge_pill, truncate_chars, ThemeTokens,
 };
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -46,6 +48,7 @@ SOFTWARE.";
 pub enum SettingsSubTab {
     #[default]
     General,
+    VirtualCables,
     VstImport,
     UpdateChecker,
     License,
@@ -106,6 +109,7 @@ pub struct SettingsUiState {
     update_rx: Option<mpsc::Receiver<UpdateCheckResult>>,
     pub checking_updates: bool,
     update_badge: UpdateBadge,
+    cable_status_msg: Option<String>,
 }
 
 impl Default for SettingsUiState {
@@ -121,6 +125,7 @@ impl Default for SettingsUiState {
             update_rx: None,
             checking_updates: false,
             update_badge: UpdateBadge::UpToDate,
+            cable_status_msg: None,
         }
     }
 }
@@ -226,11 +231,12 @@ pub fn draw_settings_view(
                 ui.add_space(10.0);
             }
 
-            // ---- 4 Settings sub-tab pills ----
+            // ---- Settings sub-tab pills ----
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 for (tab, label) in [
                     (SettingsSubTab::General, tr.subtab_general),
+                    (SettingsSubTab::VirtualCables, "Virtual Cables"),
                     (SettingsSubTab::VstImport, tr.subtab_vst),
                     (SettingsSubTab::UpdateChecker, tr.subtab_updates),
                     (SettingsSubTab::License, tr.subtab_license),
@@ -252,6 +258,17 @@ pub fn draw_settings_view(
                         engine,
                         open_config_dir_fn,
                         tr,
+                        tokens,
+                        &mut out,
+                    );
+                }
+                SettingsSubTab::VirtualCables => {
+                    draw_virtual_cables_subtab(
+                        ui,
+                        avail_w,
+                        state,
+                        cfg,
+                        engine,
                         tokens,
                         &mut out,
                     );
@@ -2677,6 +2694,604 @@ fn draw_update_subtab(
         ui.add_space(10.0);
         draw_checker_right(ui, col_w, state, cfg, out);
     }
+}
+
+#[derive(Clone)]
+struct DetectedCablePair {
+    key: String,
+    name: String,
+    driver_hint: &'static str,
+    playback_id: Option<String>,
+    recording_id: Option<String>,
+}
+
+const VB_CABLE_URL: &str = "https://vb-audio.com/Cable/";
+const DEFAULT_FOUR_BUS_LABELS: [&str; 4] = ["MIC", "GAME", "CALL", "MUSIC"];
+
+fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
+    if name_lower.contains("vb-audio")
+        || name_lower.contains("vb-cable")
+        || name_lower.contains("cable-a")
+        || name_lower.contains("cable-b")
+        || name_lower.contains("cable-c")
+        || name_lower.contains("cable-d")
+        || name_lower.contains("cable input")
+        || name_lower.contains("cable output")
+        || name_lower.contains("hi-fi cable")
+    {
+        Some("VB-Cable")
+    } else if name_lower.contains("voicemeeter") {
+        Some("Voicemeeter")
+    } else if name_lower.contains("patchd") {
+        Some("Patchd")
+    } else if name_lower.contains("virtual audio cable")
+        || (name_lower.contains("line ") && name_lower.contains("virtual"))
+    {
+        Some("VAC")
+    } else {
+        None
+    }
+}
+
+fn normalize_cable_pair_key(label: &str) -> (String, String) {
+    let lower = label.to_lowercase();
+    let mut key = lower
+        .replace("input", "")
+        .replace("output", "")
+        .replace("playback", "")
+        .replace("recording", "")
+        .replace("16ch", "")
+        .replace("(", " ")
+        .replace(")", " ")
+        .replace('-', " ");
+    key = key.split_whitespace().collect::<Vec<_>>().join(" ");
+    let pretty = if lower.contains("cable-a") {
+        "VB-CABLE A".to_string()
+    } else if lower.contains("cable-b") {
+        "VB-CABLE B".to_string()
+    } else if lower.contains("cable-c") {
+        "VB-CABLE C".to_string()
+    } else if lower.contains("cable-d") {
+        "VB-CABLE D".to_string()
+    } else if lower.contains("vb-audio virtual cable")
+        || lower.contains("cable input")
+        || lower.contains("cable output")
+    {
+        "VB-CABLE".to_string()
+    } else if lower.contains("vaio3") {
+        "Voicemeeter VAIO3".to_string()
+    } else if lower.contains("aux") && lower.contains("voicemeeter") {
+        "Voicemeeter AUX".to_string()
+    } else if lower.contains("voicemeeter") {
+        "Voicemeeter VAIO".to_string()
+    } else {
+        let base = label
+            .split('(')
+            .next()
+            .unwrap_or(label)
+            .trim()
+            .to_string();
+        if base.is_empty() {
+            label.to_string()
+        } else {
+            base
+        }
+    };
+    (key, pretty)
+}
+
+fn detect_virtual_cables(engine: &AudioEngine) -> Vec<DetectedCablePair> {
+    let mut pairs: Vec<DetectedCablePair> = Vec::new();
+
+    for d in &engine.output_devices {
+        if d.id == VIRTUAL_SILENT_ID || d.id == DEFAULT_DEVICE_ID {
+            continue;
+        }
+        let lower = d.label.to_lowercase();
+        let Some(hint) = virtual_driver_hint(&lower) else {
+            continue;
+        };
+        let (key, name) = normalize_cable_pair_key(&d.label);
+        if let Some(p) = pairs.iter_mut().find(|p| p.key == key && p.playback_id.is_none()) {
+            p.playback_id = Some(d.id.clone());
+        } else {
+            pairs.push(DetectedCablePair {
+                key,
+                name,
+                driver_hint: hint,
+                playback_id: Some(d.id.clone()),
+                recording_id: None,
+            });
+        }
+    }
+
+    for d in &engine.input_devices {
+        if d.id == DEFAULT_DEVICE_ID
+            || d.id == VIRTUAL_SILENT_ID
+            || d.id == VIRTUAL_APP_CAPTURE_ID
+            || d.id == TEST_TONE_ID
+        {
+            continue;
+        }
+        let lower = d.label.to_lowercase();
+        let Some(hint) = virtual_driver_hint(&lower) else {
+            continue;
+        };
+        let (key, name) = normalize_cable_pair_key(&d.label);
+        if let Some(p) = pairs.iter_mut().find(|p| p.key == key && p.recording_id.is_none()) {
+            p.recording_id = Some(d.id.clone());
+        } else {
+            pairs.push(DetectedCablePair {
+                key,
+                name,
+                driver_hint: hint,
+                playback_id: None,
+                recording_id: Some(d.id.clone()),
+            });
+        }
+    }
+
+    pairs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    pairs
+}
+
+fn ensure_four_virtual_buses(cfg: &mut AppConfig) -> usize {
+    let mut added = 0usize;
+    let mut existing = cfg.outputs.iter().filter(|o| o.is_virtual).count();
+    while existing < 4 && cfg.outputs.len() < 16 {
+        let id = cfg.alloc_id("bus");
+        let label = DEFAULT_FOUR_BUS_LABELS
+            .get(existing)
+            .copied()
+            .unwrap_or("BUS")
+            .to_string();
+        cfg.outputs.push(OutputBus {
+            id,
+            label,
+            is_virtual: true,
+            device_id: VIRTUAL_SILENT_ID.to_string(),
+            gain_db: 0.0,
+            mute: false,
+            eq_enabled: true,
+            eq_bands: default_eq_bands(),
+            dsp: Vec::new(),
+        });
+        existing += 1;
+        added += 1;
+    }
+    added
+}
+
+fn auto_pair_virtual_cables(cfg: &mut AppConfig, pairs: &[DetectedCablePair]) -> usize {
+    let avail: Vec<String> = pairs
+        .iter()
+        .filter_map(|p| p.playback_id.clone())
+        .collect();
+    if avail.is_empty() {
+        return 0;
+    }
+    let mut used: Vec<String> = cfg
+        .outputs
+        .iter()
+        .filter(|o| o.is_virtual && o.device_id != VIRTUAL_SILENT_ID)
+        .map(|o| o.device_id.clone())
+        .collect();
+    let mut linked = 0usize;
+    for bus in cfg.outputs.iter_mut().filter(|o| o.is_virtual) {
+        if bus.device_id != VIRTUAL_SILENT_ID {
+            continue;
+        }
+        if let Some(next_id) = avail.iter().find(|id| !used.contains(*id)) {
+            bus.device_id = next_id.clone();
+            used.push(next_id.clone());
+            linked += 1;
+        }
+    }
+    linked
+}
+
+fn draw_virtual_cables_subtab(
+    ui: &mut egui::Ui,
+    avail_w: f32,
+    state: &mut SettingsUiState,
+    cfg: &mut AppConfig,
+    engine: &mut AudioEngine,
+    tokens: ThemeTokens,
+    out: &mut SettingsOutcome,
+) {
+    let pairs = detect_virtual_cables(engine);
+    let playback_cables_count = pairs.iter().filter(|p| p.playback_id.is_some()).count();
+    let bus_indices = cfg.virtual_indices();
+    let linked_count = bus_indices
+        .iter()
+        .filter(|&&i| cfg.outputs[i].device_id != VIRTUAL_SILENT_ID)
+        .count();
+    let target_slots = bus_indices.len().max(4);
+    let badge_txt = format!("{linked_count} / {target_slots} LINKED");
+    let mint = tokens.accent_mint;
+    let amber = Color32::from_rgb(0xf5, 0x9e, 0x0b);
+    let cyan = Color32::from_rgb(0x22, 0xd3, 0xee);
+
+    // ---- Card 1: 4 Virtual Channels & Auto-Pairing ----
+    studio_card(
+        ui,
+        avail_w,
+        "Virtual Cables (4 Channels)",
+        "Create and link up to 4 virtual BUS channels to VB-Cable, Voicemeeter, or other installed virtual audio drivers.",
+        Some(&badge_txt),
+        tokens,
+        |ui| {
+            // Action bar
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                if pill_action_button(
+                    ui,
+                    "Ensure 4 Virtual Channels",
+                    168.0,
+                    26.0,
+                    true,
+                    mint,
+                    Color32::from_rgb(0x04, 0x13, 0x0d),
+                    tokens,
+                )
+                .clicked()
+                {
+                    let added = ensure_four_virtual_buses(cfg);
+                    let paired = auto_pair_virtual_cables(cfg, &pairs);
+                    state.cable_status_msg = Some(format!(
+                        "Ready: {added} virtual channel(s) created, {paired} cable(s) auto-paired."
+                    ));
+                    out.restart_needed = true;
+                }
+                if pill_action_button(
+                    ui,
+                    "Auto-Pair Cables",
+                    120.0,
+                    26.0,
+                    playback_cables_count > 0,
+                    cyan,
+                    Color32::from_rgb(0x05, 0x16, 0x1a),
+                    tokens,
+                )
+                .clicked()
+                {
+                    let paired = auto_pair_virtual_cables(cfg, &pairs);
+                    state.cable_status_msg = Some(if paired > 0 {
+                        format!("Auto-paired {paired} virtual cable(s) to BUS strips.")
+                    } else if playback_cables_count == 0 {
+                        "No VB-Cable / virtual cable drivers detected yet. Install VB-Cable below and click Refresh.".to_string()
+                    } else {
+                        "All detected virtual cables are already assigned.".to_string()
+                    });
+                    if paired > 0 {
+                        out.restart_needed = true;
+                    }
+                }
+                if ui.button("↻ Refresh Devices").clicked() {
+                    engine.refresh_devices();
+                    let found = detect_virtual_cables(engine).len();
+                    state.cable_status_msg = Some(format!(
+                        "Refreshed audio devices — {found} virtual cable pair(s) detected."
+                    ));
+                    out.restart_needed = true;
+                }
+                if ui.button("Sound Panel (mmsys.cpl)").clicked() {
+                    crate::apps::open_sound_control_panel();
+                }
+                if ui.button("App Volume ↗").clicked() {
+                    crate::apps::open_windows_app_audio_settings();
+                }
+            });
+
+            if let Some(msg) = &state.cable_status_msg {
+                ui.add_space(6.0);
+                ui.label(RichText::new(msg).size(10.0).color(cyan));
+            }
+
+            ui.add_space(10.0);
+
+            // 4 (or more) virtual channel rows
+            let mut create_one_slot: Option<usize> = None;
+            let row_w = ui.available_width();
+            for slot in 0..target_slots {
+                let col_rgb = bus_rgb(slot);
+                let col = rgb(col_rgb);
+                let maybe_idx = bus_indices.get(slot).copied();
+
+                egui::Frame::new()
+                    .fill(tokens.bg_inset)
+                    .stroke(Stroke::new(1.0_f32, tokens.border_soft))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        ui.set_width((row_w - 22.0).max(160.0));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+
+                            // Color badge
+                            let (br, _) = ui.allocate_exact_size(
+                                Vec2::new(22.0, 22.0),
+                                Sense::hover(),
+                            );
+                            ui.painter().rect_filled(br, CornerRadius::same(5), col);
+                            ui.painter().text(
+                                br.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format!("{}", slot + 1),
+                                FontId::monospace(10.5),
+                                Color32::from_rgb(0x09, 0x0d, 0x12),
+                            );
+
+                            if let Some(idx) = maybe_idx {
+                                let bus = &mut cfg.outputs[idx];
+                                let lbl_resp = ui.add_sized(
+                                    Vec2::new(78.0, 20.0),
+                                    egui::TextEdit::singleline(&mut bus.label)
+                                        .clip_text(true)
+                                        .text_color(tokens.text_strong)
+                                        .font(FontId::monospace(11.0)),
+                                );
+                                if lbl_resp.changed() {
+                                    bus.label = bus.label.to_uppercase();
+                                    out.layout_dirty = true;
+                                }
+
+                                let is_linked = bus.device_id != VIRTUAL_SILENT_ID;
+                                if is_linked {
+                                    status_badge_pill(ui, "LINKED", mint, true, tokens);
+                                } else {
+                                    status_badge_pill(ui, "METER ONLY", amber, false, tokens);
+                                }
+
+                                let combo_w = (ui.available_width() - 8.0).clamp(150.0, 340.0);
+                                let cur_lbl = engine
+                                    .output_devices
+                                    .iter()
+                                    .find(|d| d.id == bus.device_id)
+                                    .map(|d| d.label.as_str())
+                                    .unwrap_or("No Cable (Meter Only)");
+                                let max_chars = ((combo_w - 22.0) / 6.3).floor().max(8.0) as usize;
+                                egui::ComboBox::from_id_salt(("vcable_slot_dev", &bus.id))
+                                    .width(combo_w)
+                                    .selected_text(
+                                        RichText::new(truncate_chars(cur_lbl, max_chars))
+                                            .size(10.2),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        for d in &engine.output_devices {
+                                            let is_virt = virtual_driver_hint(&d.label.to_lowercase()).is_some();
+                                            let entry_txt = if is_virt {
+                                                format!("● {}", d.label)
+                                            } else {
+                                                d.label.clone()
+                                            };
+                                            if ui
+                                                .selectable_value(
+                                                    &mut bus.device_id,
+                                                    d.id.clone(),
+                                                    entry_txt,
+                                                )
+                                                .changed()
+                                            {
+                                                out.restart_needed = true;
+                                            }
+                                        }
+                                    });
+                            } else {
+                                let suggested = DEFAULT_FOUR_BUS_LABELS
+                                    .get(slot)
+                                    .copied()
+                                    .unwrap_or("BUS");
+                                ui.label(
+                                    RichText::new(format!("VIRTUAL {suggested}"))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(tokens.text_weak),
+                                );
+                                status_badge_pill(ui, "NOT CREATED", tokens.text_weak, false, tokens);
+                                if ui.button("+ Create Channel").clicked() {
+                                    create_one_slot = Some(slot);
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(5.0);
+            }
+
+            if let Some(slot) = create_one_slot {
+                if cfg.outputs.len() < 16 {
+                    let id = cfg.alloc_id("bus");
+                    let label = DEFAULT_FOUR_BUS_LABELS
+                        .get(slot)
+                        .copied()
+                        .unwrap_or("BUS")
+                        .to_string();
+                    cfg.outputs.push(OutputBus {
+                        id,
+                        label,
+                        is_virtual: true,
+                        device_id: VIRTUAL_SILENT_ID.to_string(),
+                        gain_db: 0.0,
+                        mute: false,
+                        eq_enabled: true,
+                        eq_bands: default_eq_bands(),
+                        dsp: Vec::new(),
+                    });
+                    state.cable_status_msg = Some(format!(
+                        "Created virtual channel {}.",
+                        slot + 1
+                    ));
+                    out.restart_needed = true;
+                }
+            }
+        },
+    );
+
+    ui.add_space(10.0);
+
+    // ---- Card 2: Detected Virtual Cable Drivers ----
+    let det_badge = format!("{} DETECTED", pairs.len());
+    studio_card(
+        ui,
+        avail_w,
+        "Detected Virtual Cable Pairs",
+        "Playback (send from BUS) ↔ Recording (pick in Discord/OBS or add as an INPUT strip).",
+        Some(&det_badge),
+        tokens,
+        |ui| {
+            if pairs.is_empty() {
+                ui.label(
+                    RichText::new("No virtual audio cable drivers detected on this PC yet.")
+                        .size(11.0)
+                        .color(tokens.text_mid),
+                );
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "To get 4 real OS-level virtual cables (visible in Windows Sound, Discord, and OBS), install VB-Cable (1 free cable) plus VB-Cable A+B and C+D (+4 cables). Without any driver, you can still use App Lasso (APP) on each input strip to capture apps directly.",
+                        )
+                        .size(10.0)
+                        .color(tokens.text_weak),
+                    )
+                    .wrap(),
+                );
+            } else {
+                let mut add_input_req: Option<(String, String)> = None;
+                for p in &pairs {
+                    let row_w = ui.available_width();
+                    let linked_bus = p.playback_id.as_ref().and_then(|pid| {
+                        cfg.outputs
+                            .iter()
+                            .find(|o| o.is_virtual && &o.device_id == pid)
+                            .map(|o| o.label.clone())
+                    });
+                    let already_input = p.recording_id.as_ref().is_some_and(|rid| {
+                        cfg.inputs.iter().any(|i| &i.device_id == rid)
+                    });
+
+                    egui::Frame::new()
+                        .fill(tokens.bg_inset)
+                        .stroke(Stroke::new(1.0_f32, tokens.border_soft))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width((row_w - 22.0).max(160.0));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(
+                                    RichText::new(&p.name)
+                                        .size(11.5)
+                                        .strong()
+                                        .color(tokens.text_strong),
+                                );
+                                status_badge_pill(ui, p.driver_hint, cyan, false, tokens);
+                                if let Some(b_lbl) = &linked_bus {
+                                    status_badge_pill(
+                                        ui,
+                                        &format!("BUS: {b_lbl}"),
+                                        mint,
+                                        true,
+                                        tokens,
+                                    );
+                                }
+                                if let Some(rec_id) = &p.recording_id {
+                                    if !already_input && cfg.inputs.len() < 16 {
+                                        if ui.small_button("+ Add as Input").clicked() {
+                                            add_input_req = Some((p.name.clone(), rec_id.clone()));
+                                        }
+                                    } else if already_input {
+                                        status_badge_pill(ui, "IN USE", tokens.accent_purple, false, tokens);
+                                    }
+                                }
+                            });
+                            ui.add_space(2.0);
+                            let pb_txt = p.playback_id.as_deref().unwrap_or("—");
+                            let rc_txt = p.recording_id.as_deref().unwrap_or("—");
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("OUT: {pb_txt}  ↔  IN: {rc_txt}"))
+                                        .monospace()
+                                        .size(9.3)
+                                        .color(tokens.text_weak),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    ui.add_space(5.0);
+                }
+
+                if let Some((name, rec_id)) = add_input_req {
+                    let id = cfg.alloc_id("in");
+                    cfg.inputs.push(InputChannel {
+                        id,
+                        label: name.to_uppercase(),
+                        device_id: rec_id,
+                        gain_db: 0.0,
+                        mute: false,
+                        solo: false,
+                        use_fx: true,
+                        output_ids: cfg
+                            .outputs
+                            .iter()
+                            .find(|o| !o.is_virtual)
+                            .map(|o| vec![o.id.clone()])
+                            .unwrap_or_default(),
+                        fx: InputFx::default(),
+                        dsp: Vec::new(),
+                        assigned_apps: Vec::new(),
+                    });
+                    state.cable_status_msg = Some(format!("Added input strip for {name}."));
+                    out.restart_needed = true;
+                }
+            }
+        },
+    );
+
+    ui.add_space(10.0);
+
+    // ---- Card 3: VB-Cable Download & Setup Guide ----
+    studio_card(
+        ui,
+        avail_w,
+        "Install VB-Cable (4+ Virtual Cables)",
+        "Because Windows requires a Microsoft-signed kernel driver for virtual sound devices, install VB-Cable directly from VB-Audio.",
+        Some("OFFICIAL"),
+        tokens,
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                if pill_action_button(
+                    ui,
+                    "Get VB-Cable (Free — 1 Cable) ↗",
+                    212.0,
+                    26.0,
+                    true,
+                    tokens.accent_purple,
+                    Color32::WHITE,
+                    tokens,
+                )
+                .clicked()
+                {
+                    open_external_url(VB_CABLE_URL);
+                }
+                if ui.button("Get VB-Cable A+B & C+D (+4 Cables) ↗").clicked() {
+                    open_external_url(VB_CABLE_URL);
+                }
+            });
+            ui.add_space(8.0);
+            for step in [
+                "1. Download and install VB-Cable (and VB-Cable A+B / C+D for 4+ cables) as Administrator, then reboot Windows.",
+                "2. Open this tab and click Refresh Devices — all installed cables appear automatically above.",
+                "3. Click Ensure 4 Virtual Channels and Auto-Pair Cables to link BUS 1–4 to your virtual cables.",
+            ] {
+                ui.add(
+                    egui::Label::new(RichText::new(step).size(10.0).color(tokens.text_mid)).wrap(),
+                );
+                ui.add_space(2.0);
+            }
+        },
+    );
 }
 
 fn draw_license_subtab(

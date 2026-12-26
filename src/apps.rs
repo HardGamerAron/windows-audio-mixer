@@ -442,6 +442,22 @@ mod imp {
         }
     }
 
+    pub fn open_sound_control_panel() {
+        let op = to_wide_null("open");
+        let file = to_wide_null("control.exe");
+        let params = to_wide_null("mmsys.cpl,,0");
+        unsafe {
+            ShellExecuteW(
+                ptr::null_mut(),
+                op.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+
     unsafe fn com_release(obj: *mut c_void) {
         if !obj.is_null() {
             let vtbl = *(obj as *mut *const UnknownVtbl);
@@ -677,6 +693,8 @@ mod imp {
 
     pub fn open_windows_app_audio_settings() {}
 
+    pub fn open_sound_control_panel() {}
+
     pub struct AppLoopbackHandle;
 
     impl AppLoopbackHandle {
@@ -687,4 +705,7 @@ mod imp {
     }
 }
 
-pub use imp::{find_pids_for_exes, list_running_apps, open_windows_app_audio_settings, AppLoopbackHandle};
+pub use imp::{
+    find_pids_for_exes, list_running_apps, open_sound_control_panel,
+    open_windows_app_audio_settings, AppLoopbackHandle,
+};

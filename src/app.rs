@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::settings_ui::{draw_settings_view, SettingsUiState};
 use crate::ui_widgets::{
-    app_lasso_button, blend, bottom_dsp_pill, build_glass_backdrop_image, dsp_stats_button,
+    app_lasso_button, blend, bottom_dsp_pill, build_glass_backdrop_image,
     empty_section_placeholder, fx_patch_button, header_sep_dot, header_telemetry_button,
     paint_glass_backdrop_texture, paint_glass_sheen, paint_mute_glow, pill_action_button,
     purple_tab_pill, rgb, rgba, section_divider_handle, section_header_stepper, send_pill_button,
@@ -1663,7 +1663,7 @@ impl MixerApp {
                                                 .unwrap_or(auto_hw_w)
                                                 .clamp(96.0, 260.0);
                                             let peak = meters.read_output_peak(&bus.id);
-                                            if draw_output_strip(
+                                            draw_output_strip(
                                                 ui,
                                                 bus,
                                                 col,
@@ -1680,10 +1680,7 @@ impl MixerApp {
                                                 &mut changed,
                                                 &mut restart_needed,
                                                 &mut delete_bus_req,
-                                            ) {
-                                                open_modal =
-                                                    Some(ModalTarget::BusDsp(bus.id.clone()));
-                                            }
+                                            );
                                             let (dx, reset) = strip_resize_edge(
                                                 ui,
                                                 strip_h,
@@ -1765,7 +1762,7 @@ impl MixerApp {
                                                 .unwrap_or(auto_bus_w)
                                                 .clamp(96.0, 260.0);
                                             let peak = meters.read_output_peak(&bus.id);
-                                            if draw_output_strip(
+                                            draw_output_strip(
                                                 ui,
                                                 bus,
                                                 col,
@@ -1782,9 +1779,7 @@ impl MixerApp {
                                                 &mut changed,
                                                 &mut restart_needed,
                                                 &mut delete_bus_req,
-                                            ) {
-                                                open_modal = Some(ModalTarget::BusDsp(bus.id.clone()));
-                                            }
+                                            );
                                             let (dx, reset) =
                                                 strip_resize_edge(ui, strip_h, tr.resize_col_tip, tokens);
                                             if let Some(d) = dx {
@@ -2733,18 +2728,13 @@ fn draw_output_strip(
     changed: &mut bool,
     restart_needed: &mut bool,
     delete_bus_req: &mut Option<(String, String)>,
-) -> bool {
-    let mut open_eq = false;
+) {
     let accent = rgb(color_rgb);
     let inner_w = strip_w - 14.0;
     let inner_h = strip_h - 14.0;
 
     let src_h = if show_source_badges { 13.0 } else { 0.0 };
-    let fader_h = if bus.is_virtual {
-        (inner_h - 121.0 - src_h).max(106.0)
-    } else {
-        (inner_h - 95.0 - src_h).max(116.0)
-    };
+    let fader_h = (inner_h - 95.0 - src_h).max(116.0);
 
     let level = signal_glow(ui, &bus.id, allow_glow && !bus.mute, peak);
     let base_alpha = if tokens.dark { 162.0 } else { 198.0 };
@@ -2803,12 +2793,6 @@ fn draw_output_strip(
 
                     ui.add_space(4.0);
 
-                    if bus.is_virtual {
-                        if dsp_stats_button(ui, bus.dsp.len(), tokens).clicked() {
-                            open_eq = true;
-                        }
-                        ui.add_space(4.0);
-                    }
                     let combo_w = (inner_w - 4.0).max(58.0);
                     let max_chars = ((combo_w - 20.0) / 6.3).floor().max(5.0) as usize;
                     let fallback_lbl = if bus.is_virtual {
@@ -2893,7 +2877,6 @@ fn draw_output_strip(
     if bus.mute {
         paint_mute_glow(ui.painter(), frame_resp.response.rect, bus.mute, Color32::from_rgb(0xef, 0x44, 0x44));
     }
-    open_eq
 }
 
 /// Eased 0..1 "has signal" value. Separate on/off thresholds stop the border flickering.

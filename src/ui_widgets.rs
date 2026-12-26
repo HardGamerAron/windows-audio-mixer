@@ -1982,59 +1982,6 @@ pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
     );
 }
 
-pub fn dsp_stats_button(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Response {
-    let label = if count > 0 { format!("DSP {count}") } else { "DSP".to_string() };
-    let font = FontId::proportional(9.5);
-    let text_w = ui.painter().layout_no_wrap(label.clone(), font.clone(), tokens.text_strong).size().x;
-    let width = ui.available_width().max(text_w + 16.0).clamp(52.0, 140.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click());
-    let painter = ui.painter_at(rect);
-    let hovered = response.hovered();
-
-    let fg = if hovered {
-        tokens.text_strong
-    } else if count > 0 {
-        tokens.accent_secondary
-    } else {
-        tokens.text_weak
-    };
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(4),
-        if hovered {
-            blend(tokens.bg_strip, tokens.text_strong, 0.12)
-        } else if count > 0 {
-            blend(tokens.bg_strip, tokens.accent_secondary, 0.14)
-        } else {
-            tokens.bg_strip
-        },
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(
-            1.0_f32,
-            if hovered {
-                tokens.text_weak
-            } else if count > 0 {
-                tokens.accent_secondary.linear_multiply(0.55)
-            } else {
-                tokens.border_soft
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        font,
-        fg,
-    );
-
-    response
-}
-
 pub fn ios_toggle_switch(ui: &mut Ui, on: &mut bool, tokens: ThemeTokens) -> Response {
     let desired_size = Vec2::new(36.0, 20.0);
     let (rect, mut response) = ui.allocate_exact_size(desired_size, Sense::click());

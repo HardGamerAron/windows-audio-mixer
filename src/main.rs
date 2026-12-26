@@ -15,10 +15,20 @@ mod ui_widgets;
 use app::MixerApp;
 use eframe::egui;
 
+fn load_window_icon() -> egui::IconData {
+    const BYTES: &[u8] = include_bytes!("../assets/icon_64.rgba");
+    egui::IconData {
+        rgba: BYTES.to_vec(),
+        width: 64,
+        height: 64,
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Windows Audio Mixer")
+            .with_icon(std::sync::Arc::new(load_window_icon()))
             .with_decorations(false)
             .with_resizable(true)
             .with_inner_size([1380.0, 820.0])

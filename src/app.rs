@@ -978,8 +978,9 @@ impl MixerApp {
             ui.add_space(6.0);
         }
 
+        let avail_w = ui.available_width().max(520.0);
         let total_h = ui.available_height().max(260.0);
-        let strip_h = (total_h - 32.0).max(220.0);
+        let strip_h = (total_h - 34.0).max(230.0);
 
         let hw_indices = self.config.hardware_indices();
         let bus_indices = self.config.virtual_indices();
@@ -1064,11 +1065,7 @@ impl MixerApp {
                 .clamp(142.0, 420.0);
             sum_in_w += w + 8.0;
         }
-        let inputs_w = self
-            .config
-            .inputs_section_width
-            .unwrap_or(sum_in_w.max(200.0))
-            .max(196.0);
+        let base_in_w = sum_in_w.max(200.0);
 
         let mut sum_hw_w = 6.0_f32; // includes the glow margin
         for &idx in &hw_indices {
@@ -1082,11 +1079,7 @@ impl MixerApp {
                 .clamp(96.0, 260.0);
             sum_hw_w += w + 8.0;
         }
-        let hw_w = self
-            .config
-            .hardware_section_width
-            .unwrap_or(sum_hw_w.max(152.0))
-            .max(148.0);
+        let base_hw_w = sum_hw_w.max(152.0);
 
         let mut sum_bus_w = 6.0_f32; // includes the glow margin
         for &idx in &bus_indices {
@@ -1100,7 +1093,84 @@ impl MixerApp {
                 .clamp(96.0, 260.0);
             sum_bus_w += w + 8.0;
         }
-        let bus_w = sum_bus_w.max(152.0);
+        let base_bus_w = sum_bus_w.max(152.0);
+
+        // Dynamically distribute extra fullscreen width across INPUTS, HARDWARE, and BUSES
+        let dividers_and_gaps = 50.0_f32;
+        let sections_avail_w = (avail_w - dividers_and_gaps).max(480.0);
+        let extra_w = (sections_avail_w - (base_in_w + base_hw_w + base_bus_w)).max(0.0);
+        let w_in_weight = (self.config.inputs.len().max(1) as f32) * 1.45;
+        let w_hw_weight = hw_count.max(1) as f32;
+        let w_bus_weight = bus_count.max(1) as f32;
+        let w_total = (w_in_weight + w_hw_weight + w_bus_weight).max(1.0);
+
+        let inputs_w = self
+            .config
+            .inputs_section_width
+            .unwrap_or(base_in_w + extra_w * (w_in_weight / w_total))
+            .max(196.0);
+        let hw_w = self
+            .config
+            .hardware_section_width
+            .unwrap_or(base_hw_w + extra_w * (w_hw_weight / w_total))
+            .max(148.0);
+        let bus_w = (sections_avail_w - inputs_w - hw_w).max(base_bus_w.max(152.0));
+
+        // Flexible strip widths when a strip does not have a manual width override
+        let auto_in_w = {
+            let mut pinned_sum = 0.0_f32;
+            let mut unpinned_n = 0usize;
+            for ch in &self.config.inputs {
+                let key = format!("in:{}", ch.id);
+                if let Some(w) = self.config.strip_widths.get(&key).copied() {
+                    pinned_sum += w.clamp(142.0, 420.0) + 8.0;
+                } else {
+                    unpinned_n += 1;
+                }
+            }
+            if unpinned_n > 0 {
+                (((inputs_w - 10.0 - pinned_sum) / (unpinned_n as f32)) - 8.0)
+                    .clamp(default_in_w.max(142.0), 360.0)
+            } else {
+                default_in_w.clamp(142.0, 360.0)
+            }
+        };
+        let auto_hw_w = {
+            let mut pinned_sum = 0.0_f32;
+            let mut unpinned_n = 0usize;
+            for &idx in &hw_indices {
+                let key = format!("out:{}", self.config.outputs[idx].id);
+                if let Some(w) = self.config.strip_widths.get(&key).copied() {
+                    pinned_sum += w.clamp(96.0, 260.0) + 8.0;
+                } else {
+                    unpinned_n += 1;
+                }
+            }
+            if unpinned_n > 0 {
+                (((hw_w - 10.0 - pinned_sum) / (unpinned_n as f32)) - 8.0)
+                    .clamp(default_out_w.max(106.0), 260.0)
+            } else {
+                default_out_w.clamp(106.0, 260.0)
+            }
+        };
+        let auto_bus_w = {
+            let mut pinned_sum = 0.0_f32;
+            let mut unpinned_n = 0usize;
+            for &idx in &bus_indices {
+                let key = format!("out:{}", self.config.outputs[idx].id);
+                if let Some(w) = self.config.strip_widths.get(&key).copied() {
+                    pinned_sum += w.clamp(96.0, 260.0) + 8.0;
+                } else {
+                    unpinned_n += 1;
+                }
+            }
+            if unpinned_n > 0 {
+                (((bus_w - 10.0 - pinned_sum) / (unpinned_n as f32)) - 8.0)
+                    .clamp(default_out_w.max(106.0), 260.0)
+            } else {
+                default_out_w.clamp(106.0, 260.0)
+            }
+        };
 
         let input_devices: &[DeviceEntry] = &self.engine.input_devices;
         let output_devices: &[DeviceEntry] = &self.engine.output_devices;
@@ -1149,18 +1219,17 @@ impl MixerApp {
 
                                         let inner_h = strip_h - 14.0;
                                         let hw_block_h = if hw_count > 0 {
-                                            14.0 + (hw_count as f32) * 23.0 + 4.0
+                                            17.5 + (hw_count as f32) * 23.0
                                         } else {
                                             0.0
                                         };
                                         let bus_block_h = if bus_count > 0 {
-                                            14.0 + (bus_count as f32) * 23.0 + 5.0
+                                            18.5 + (bus_count as f32) * 23.0
                                         } else {
                                             0.0
                                         };
                                         let fader_h =
-                                            (inner_h - 108.0 - hw_block_h - bus_block_h)
-                                                .clamp(110.0, 560.0);
+                                            (inner_h - 108.0 - hw_block_h - bus_block_h).max(116.0);
 
                                         for ch in &mut self.config.inputs {
                                             let key = format!("in:{}", ch.id);
@@ -1169,7 +1238,7 @@ impl MixerApp {
                                                 .strip_widths
                                                 .get(&key)
                                                 .copied()
-                                                .unwrap_or(default_in_w)
+                                                .unwrap_or(auto_in_w)
                                                 .clamp(142.0, 420.0);
                                             let inner_w = strip_w - 16.0;
                                             let peak = meters.read_input_peak(&ch.id);
@@ -1244,7 +1313,7 @@ impl MixerApp {
                                                             ui.horizontal(|ui| {
                                                                 ui.spacing_mut().item_spacing.x = 4.0;
                                                                 let combo_w =
-                                                                    (inner_w - 28.0).max(58.0);
+                                                                    (inner_w - 42.0).max(58.0);
                                                                 let max_chars =
                                                                     ((combo_w - 22.0) / 6.3)
                                                                         .floor()
@@ -1542,7 +1611,7 @@ impl MixerApp {
                                                 .strip_widths
                                                 .get(&key)
                                                 .copied()
-                                                .unwrap_or(default_out_w)
+                                                .unwrap_or(auto_hw_w)
                                                 .clamp(96.0, 260.0);
                                             let peak = meters.read_output_peak(&bus.id);
                                             if draw_output_strip(
@@ -1617,65 +1686,70 @@ impl MixerApp {
                             add_bus = add;
                             ui.add_space(6.0);
 
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.add_space(5.0);
+                            egui::ScrollArea::horizontal()
+                                .id_salt("bus_section_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.horizontal_top(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.add_space(5.0);
 
-                                if bus_indices.is_empty() {
-                                    empty_section_placeholder(
-                                        ui,
-                                        (bus_w - 8.0).max(120.0),
-                                        strip_h,
-                                        tokens,
-                                    );
-                                }
+                                        if bus_indices.is_empty() {
+                                            empty_section_placeholder(
+                                                ui,
+                                                (bus_w - 8.0).max(120.0),
+                                                strip_h,
+                                                tokens,
+                                            );
+                                        }
 
-                                for (pos, &idx) in bus_indices.iter().enumerate() {
-                                    let col = bus_rgb(pos);
-                                    let src_n = bus_src_counts[pos];
-                                    let bus = &mut self.config.outputs[idx];
-                                    let key = format!("out:{}", bus.id);
-                                    let strip_w = self
-                                        .config
-                                        .strip_widths
-                                        .get(&key)
-                                        .copied()
-                                        .unwrap_or(default_out_w)
-                                        .clamp(96.0, 260.0);
-                                    let peak = meters.read_output_peak(&bus.id);
-                                    if draw_output_strip(
-                                        ui,
-                                        bus,
-                                        col,
-                                        src_n,
-                                        peak,
-                                        strip_h,
-                                        strip_w,
-                                        output_devices,
-                                        show_source_badges,
-                                        show_peak_hold,
-                                        allow_glow,
-                                        tr,
-                                        tokens,
-                                        &mut changed,
-                                        &mut restart_needed,
-                                        &mut delete_bus_req,
-                                    ) {
-                                        open_modal = Some(ModalTarget::BusDsp(bus.id.clone()));
-                                    }
-                                    let (dx, reset) =
-                                        strip_resize_edge(ui, strip_h, tr.resize_col_tip, tokens);
-                                    if let Some(d) = dx {
-                                        strip_resizes.push((
-                                            key.clone(),
-                                            (strip_w + d).clamp(96.0, 260.0),
-                                        ));
-                                    }
-                                    if reset {
-                                        strip_resets.push(key);
-                                    }
-                                }
-                            });
+                                        for (pos, &idx) in bus_indices.iter().enumerate() {
+                                            let col = bus_rgb(pos);
+                                            let src_n = bus_src_counts[pos];
+                                            let bus = &mut self.config.outputs[idx];
+                                            let key = format!("out:{}", bus.id);
+                                            let strip_w = self
+                                                .config
+                                                .strip_widths
+                                                .get(&key)
+                                                .copied()
+                                                .unwrap_or(auto_bus_w)
+                                                .clamp(96.0, 260.0);
+                                            let peak = meters.read_output_peak(&bus.id);
+                                            if draw_output_strip(
+                                                ui,
+                                                bus,
+                                                col,
+                                                src_n,
+                                                peak,
+                                                strip_h,
+                                                strip_w,
+                                                output_devices,
+                                                show_source_badges,
+                                                show_peak_hold,
+                                                allow_glow,
+                                                tr,
+                                                tokens,
+                                                &mut changed,
+                                                &mut restart_needed,
+                                                &mut delete_bus_req,
+                                            ) {
+                                                open_modal = Some(ModalTarget::BusDsp(bus.id.clone()));
+                                            }
+                                            let (dx, reset) =
+                                                strip_resize_edge(ui, strip_h, tr.resize_col_tip, tokens);
+                                            if let Some(d) = dx {
+                                                strip_resizes.push((
+                                                    key.clone(),
+                                                    (strip_w + d).clamp(96.0, 260.0),
+                                                ));
+                                            }
+                                            if reset {
+                                                strip_resets.push(key);
+                                            }
+                                        }
+                                    });
+                                });
                         },
                     );
                 });
@@ -2181,7 +2255,7 @@ fn draw_output_strip(
     let inner_h = strip_h - 14.0;
 
     let src_h = if show_source_badges { 13.0 } else { 0.0 };
-    let fader_h = (inner_h - 95.0 - src_h).clamp(130.0, 680.0);
+    let fader_h = (inner_h - 95.0 - src_h).max(116.0);
 
     let level = signal_glow(ui, &bus.id, allow_glow && !bus.mute, peak);
     let base_alpha = if tokens.dark { 162.0 } else { 198.0 };

@@ -199,7 +199,10 @@ pub fn truncate_chars(s: &str, max_chars: usize) -> String {
 }
 
 pub fn top_tab_pill(ui: &mut Ui, label: &str, active: bool, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(88.0, 28.0), Sense::click());
+    let font = FontId::monospace(10.5);
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x;
+    let width = (text_w + 24.0).max(74.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::click());
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
 
@@ -227,12 +230,15 @@ pub fn top_tab_pill(ui: &mut Ui, label: &str, active: bool, tokens: ThemeTokens)
 
     painter.rect_filled(rect, CornerRadius::same(6), bg);
     painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(10.5), fg);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, fg);
     response
 }
 
 pub fn purple_tab_pill(ui: &mut Ui, label: &str, active: bool, height: f32, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(88.0, height.max(24.0)), Sense::click());
+    let font = FontId::monospace(10.5);
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x;
+    let width = (text_w + 26.0).max(66.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height.max(24.0)), Sense::click());
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
 
@@ -250,9 +256,7 @@ pub fn purple_tab_pill(ui: &mut Ui, label: &str, active: bool, height: f32, toke
     } else {
         tokens.border_soft
     };
-    let fg = if active {
-        tokens.text_strong
-    } else if hovered {
+    let fg = if active || hovered {
         tokens.text_strong
     } else {
         tokens.text_mid
@@ -260,21 +264,29 @@ pub fn purple_tab_pill(ui: &mut Ui, label: &str, active: bool, height: f32, toke
 
     painter.rect_filled(rect, CornerRadius::same(6), bg);
     painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(10.5), fg);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, fg);
     response
 }
 
 pub fn status_badge_pill(ui: &mut Ui, label: &str, color: Color32, active: bool, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(54.0, 20.0), Sense::hover());
+    let font = FontId::monospace(8.5);
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), color).size().x;
+    let width = (text_w + 16.0).max(40.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
     let painter = ui.painter_at(rect);
     let bg = if active {
         blend(tokens.bg_topbar, color, 0.22)
     } else {
         tokens.bg_inset.linear_multiply(0.65)
     };
+    let border = if active {
+        color.linear_multiply(0.55)
+    } else {
+        tokens.border_soft
+    };
     painter.rect_filled(rect, CornerRadius::same(4), bg);
-    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, tokens.border_soft), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::monospace(8.5), color);
+    painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, border), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, color);
     response
 }
 
@@ -296,7 +308,10 @@ pub fn subtle_close_button(ui: &mut Ui, tooltip: &str, tokens: ThemeTokens) -> R
 }
 
 pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(36.0, 22.0), Sense::click());
+    let font = FontId::monospace(9.5);
+    let text_w = ui.painter().layout_no_wrap("FX".to_string(), font.clone(), Color32::WHITE).size().x;
+    let width = (text_w + 18.0).max(34.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::click());
     let painter = ui.painter_at(rect);
     let fg = if active {
         tokens.accent_mint
@@ -318,7 +333,7 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
         Stroke::new(1.0_f32, if active { tokens.accent_mint } else { tokens.border_soft }),
         StrokeKind::Inside,
     );
-    painter.text(rect.center(), Align2::CENTER_CENTER, "FX", FontId::monospace(9.5), fg);
+    painter.text(rect.center(), Align2::CENTER_CENTER, "FX", font, fg);
     response
 }
 
@@ -398,13 +413,14 @@ pub fn studio_fader(
 ) -> bool {
     let width = avail_w.max(66.0);
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, height.max(96.0)), Sense::click_and_drag());
+        ui.allocate_exact_size(Vec2::new(width, height.max(106.0)), Sense::click_and_drag());
     let fader_id = ui.make_persistent_id(id_source);
 
     let mut changed = false;
-    let pad_y = 10.0;
-    let track_top = rect.top() + pad_y;
-    let track_bottom = rect.bottom() - pad_y;
+    let pad_top = 12.0;
+    let pad_bottom = 24.0;
+    let track_top = rect.top() + pad_top;
+    let track_bottom = (rect.bottom() - pad_bottom).max(track_top + 24.0);
     let track_h = (track_bottom - track_top).max(20.0);
 
     if response.dragged() {
@@ -430,18 +446,136 @@ pub fn studio_fader(
     }
 
     let painter = ui.painter_at(rect);
-    let track_x = (rect.center().x - if show_corner_peak { 10.0 } else { 12.0 }).round();
-    let track_w = 3.2_f32;
+    let track_offset = if width < 110.0 {
+        11.0
+    } else if width < 150.0 {
+        8.0
+    } else {
+        4.0
+    };
+    let track_x = (rect.center().x + track_offset).round();
+    let track_w = 4.0_f32;
     let track_rect = Rect::from_min_max(
         Pos2::new(track_x - track_w * 0.5, track_top),
         Pos2::new(track_x + track_w * 0.5, track_bottom),
     );
 
+    // ---- Studio dB scale tick lines & labels next to every fader track ----
+    let major_ticks: &[f32] = if track_h >= 240.0 {
+        &[12.0, 6.0, 0.0, -6.0, -12.0, -18.0, -24.0, -36.0, -48.0, -60.0]
+    } else if track_h >= 150.0 {
+        &[12.0, 6.0, 0.0, -6.0, -12.0, -24.0, -48.0, -60.0]
+    } else {
+        &[12.0, 0.0, -12.0, -24.0, -60.0]
+    };
+    let minor_ticks: &[f32] = &[9.0, 3.0, -3.0, -9.0, -15.0, -21.0, -30.0, -42.0, -54.0];
+
+    let label_font = FontId::monospace(if width < 92.0 { 7.6 } else { 8.4 });
+    let tick_base = if tokens.dark {
+        tokens.text_weak.linear_multiply(0.42)
+    } else {
+        tokens.text_weak.linear_multiply(0.55)
+    };
+    let accent_c = accent.map(rgb).unwrap_or(tokens.accent_mint);
+
+    if track_h >= 190.0 {
+        for &db in minor_ticks {
+            let y = track_bottom - db_to_norm(db) * track_h;
+            painter.line_segment(
+                [
+                    Pos2::new(track_rect.left() - 7.5, y),
+                    Pos2::new(track_rect.left() - 3.0, y),
+                ],
+                Stroke::new(0.8_f32, tick_base.linear_multiply(0.65)),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(track_rect.right() + 3.0, y),
+                    Pos2::new(track_rect.right() + 6.5, y),
+                ],
+                Stroke::new(0.8_f32, tick_base.linear_multiply(0.45)),
+            );
+        }
+    }
+
+    let mut last_label_y: Option<f32> = None;
+    for &db in major_ticks {
+        let y = track_bottom - db_to_norm(db) * track_h;
+        let is_unity = db.abs() < 0.01;
+        let is_hot = db >= 6.0;
+        let tick_col = if is_unity {
+            accent_c.linear_multiply(0.88)
+        } else if db >= 11.5 {
+            Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 180)
+        } else if is_hot {
+            Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 175)
+        } else {
+            tick_base
+        };
+        let label_col = if is_unity {
+            if tokens.dark {
+                tokens.text_strong
+            } else {
+                blend(accent_c, tokens.text_strong, 0.5)
+            }
+        } else if db >= 11.5 {
+            Color32::from_rgba_unmultiplied(0xef, 0x44, 0x44, 210)
+        } else if is_hot {
+            Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 200)
+        } else {
+            tokens.text_weak.linear_multiply(0.9)
+        };
+        let left_len = if is_unity { 12.5 } else { 9.5 };
+        let right_len = if is_unity { 11.0 } else { 7.5 };
+        let stroke_w = if is_unity { 1.3_f32 } else { 1.0_f32 };
+
+        painter.line_segment(
+            [
+                Pos2::new(track_rect.left() - left_len - 2.0, y),
+                Pos2::new(track_rect.left() - 2.5, y),
+            ],
+            Stroke::new(stroke_w, tick_col),
+        );
+        painter.line_segment(
+            [
+                Pos2::new(track_rect.right() + 2.5, y),
+                Pos2::new(track_rect.right() + right_len + 2.0, y),
+            ],
+            Stroke::new(
+                if is_unity { 1.2_f32 } else { 0.85_f32 },
+                if is_unity { tick_col } else { tick_col.linear_multiply(0.75) },
+            ),
+        );
+
+        let too_close = last_label_y.is_some_and(|ly| (y - ly).abs() < 11.0);
+        if !too_close {
+            let lbl = if db >= 11.5 {
+                "+12".to_string()
+            } else if db >= 5.5 {
+                "+6".to_string()
+            } else if is_unity {
+                "0".to_string()
+            } else if db <= -59.5 {
+                "-∞".to_string()
+            } else {
+                format!("{db:.0}")
+            };
+            painter.text(
+                Pos2::new(track_rect.left() - left_len - 5.0, y),
+                Align2::RIGHT_CENTER,
+                lbl,
+                label_font.clone(),
+                label_col,
+            );
+            last_label_y = Some(y);
+        }
+    }
+
     let track_bg = match accent {
-        Some(a) => rgba(a, if tokens.dark { 82 } else { 170 }),
+        Some(a) => rgba(a, if tokens.dark { 72 } else { 155 }),
         None => {
             if tokens.dark {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 44)
+                Color32::from_rgba_unmultiplied(255, 255, 255, 42)
             } else {
                 Color32::from_rgba_unmultiplied(15, 23, 42, 48)
             }
@@ -458,7 +592,7 @@ pub fn studio_fader(
         } else if peak_db >= -6.0 {
             Color32::from_rgb(0xf5, 0x9e, 0x0b)
         } else {
-            accent.map(rgb).unwrap_or(tokens.accent_mint)
+            accent_c
         };
         let fill_rect = Rect::from_min_max(
             Pos2::new(track_rect.left(), fill_top),
@@ -491,8 +625,8 @@ pub fn studio_fader(
             let hy = track_bottom - hold_norm * track_h;
             painter.line_segment(
                 [
-                    Pos2::new(track_rect.left() - 3.0, hy),
-                    Pos2::new(track_rect.right() + 3.0, hy),
+                    Pos2::new(track_rect.left() - 3.5, hy),
+                    Pos2::new(track_rect.right() + 3.5, hy),
                 ],
                 Stroke::new(1.5_f32, tokens.text_strong),
             );
@@ -511,23 +645,69 @@ pub fn studio_fader(
             tokens.text_weak
         };
         painter.text(
-            Pos2::new(rect.right() - 10.0, rect.top() + 8.0),
+            Pos2::new(rect.right() - 2.0, rect.top() + 1.0),
             Align2::RIGHT_TOP,
             peak_txt,
-            FontId::monospace(10.0),
+            FontId::monospace(9.0),
             peak_col,
         );
     }
 
+    // Tactile machined studio fader cap with center index groove
     let norm = db_to_norm(*gain_db);
     let knob_y = track_bottom - norm * track_h;
-    let knob_rect = Rect::from_center_size(Pos2::new(track_x, knob_y), Vec2::new(7.5, 21.0));
+    let knob_w = if width < 92.0 { 13.0 } else { 15.0 };
+    let knob_rect = Rect::from_center_size(Pos2::new(track_x, knob_y), Vec2::new(knob_w, 20.0));
     painter.rect_filled(knob_rect, CornerRadius::same(4), tokens.knob_fill);
     painter.rect_stroke(
         knob_rect,
         CornerRadius::same(4),
-        Stroke::new(1.0_f32, tokens.knob_border),
+        Stroke::new(
+            1.0_f32,
+            if response.hovered() || response.dragged() {
+                accent_c
+            } else {
+                tokens.knob_border
+            },
+        ),
         StrokeKind::Inside,
+    );
+    painter.line_segment(
+        [
+            Pos2::new(knob_rect.left() + 2.5, knob_y),
+            Pos2::new(knob_rect.right() - 2.5, knob_y),
+        ],
+        Stroke::new(
+            1.3_f32,
+            if tokens.dark {
+                Color32::from_rgb(0x18, 0x1e, 0x29)
+            } else {
+                Color32::from_rgb(0x33, 0x41, 0x55)
+            },
+        ),
+    );
+
+    // Compact current dB readout below the track
+    let gain_txt = if *gain_db <= -59.5 {
+        "-∞ dB".to_string()
+    } else if gain_db.abs() < 0.05 {
+        "0.0 dB".to_string()
+    } else {
+        format!("{:+.1} dB", *gain_db)
+    };
+    let gain_col = if response.hovered() || response.dragged() {
+        accent_c
+    } else if gain_db.abs() < 0.05 {
+        tokens.text_strong
+    } else {
+        tokens.text_mid
+    };
+    painter.text(
+        Pos2::new(rect.center().x, rect.bottom() - 4.0),
+        Align2::CENTER_BOTTOM,
+        gain_txt,
+        FontId::monospace(8.8),
+        gain_col,
     );
 
     response.on_hover_text(format!("{:+.1} dB ({fader_tip})", *gain_db));
@@ -644,8 +824,11 @@ pub fn pill_action_button(
     active_fg: Color32,
     tokens: ThemeTokens,
 ) -> Response {
+    let font = FontId::monospace(9.5);
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), active_fg).size().x;
+    let final_w = width.max(text_w + 16.0).max(24.0);
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width.max(24.0), height), Sense::click());
+        ui.allocate_exact_size(Vec2::new(final_w, height), Sense::click());
     let painter = ui.painter_at(rect);
 
     let bg = if active {
@@ -674,7 +857,7 @@ pub fn pill_action_button(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::monospace(9.5),
+        font,
         fg,
     );
     response
@@ -1743,16 +1926,28 @@ pub fn header_sep_dot(ui: &mut Ui, tokens: ThemeTokens) {
 }
 
 pub fn dsp_stats_button(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(64.0, 20.0), Sense::click());
+    let label = if count > 0 { format!("DSP {count}") } else { "DSP".to_string() };
+    let font = FontId::proportional(9.5);
+    let text_w = ui.painter().layout_no_wrap(label.clone(), font.clone(), tokens.text_strong).size().x;
+    let width = ui.available_width().max(text_w + 16.0).clamp(52.0, 140.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click());
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
 
-    let fg = if hovered { tokens.text_strong } else { tokens.text_weak };
+    let fg = if hovered {
+        tokens.text_strong
+    } else if count > 0 {
+        tokens.accent_secondary
+    } else {
+        tokens.text_weak
+    };
     painter.rect_filled(
         rect,
         CornerRadius::same(4),
         if hovered {
             blend(tokens.bg_strip, tokens.text_strong, 0.12)
+        } else if count > 0 {
+            blend(tokens.bg_strip, tokens.accent_secondary, 0.14)
         } else {
             tokens.bg_strip
         },
@@ -1760,14 +1955,23 @@ pub fn dsp_stats_button(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Respo
     painter.rect_stroke(
         rect,
         CornerRadius::same(4),
-        Stroke::new(1.0_f32, if hovered { tokens.text_weak } else { tokens.border_soft }),
+        Stroke::new(
+            1.0_f32,
+            if hovered {
+                tokens.text_weak
+            } else if count > 0 {
+                tokens.accent_secondary.linear_multiply(0.55)
+            } else {
+                tokens.border_soft
+            },
+        ),
         StrokeKind::Inside,
     );
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        if count > 0 { format!("DSP {count}") } else { "DSP".to_string() },
-        FontId::proportional(9.5),
+        label,
+        font,
         fg,
     );
 

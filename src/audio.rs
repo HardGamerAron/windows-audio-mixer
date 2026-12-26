@@ -260,10 +260,16 @@ impl AudioEngine {
             }
         }
 
-        let mut outputs = vec![DeviceEntry {
-            id: DEFAULT_DEVICE_ID.to_string(),
-            label: "Default Speaker".to_string(),
-        }];
+        let mut outputs = vec![
+            DeviceEntry {
+                id: VIRTUAL_SILENT_ID.to_string(),
+                label: "No Cable (Meter Only)".to_string(),
+            },
+            DeviceEntry {
+                id: DEFAULT_DEVICE_ID.to_string(),
+                label: "Default Speaker".to_string(),
+            },
+        ];
 
         if let Ok(devs) = host.output_devices() {
             for dev in devs {
@@ -389,16 +395,75 @@ impl AudioEngine {
 
         let host = cpal::default_host();
 
-        let primary_hw = cfg.outputs.iter().find(|o| !o.is_virtual);
-        let Some(out_device) = resolve_output_device(
-            &host,
-            primary_hw
-                .map(|b| b.device_id.as_str())
-                .unwrap_or(DEFAULT_DEVICE_ID),
-        ) else {
-            self.last_error = Some("No output audio device found.".to_string());
+        // Resolve and group every active output (hardware outputs AND virtual buses)
+        // by actual Windows endpoint name so multiple buses sharing one device sum cleanly,
+        // while distinct hardware outputs & virtual cables each get their own live stream.
+        struct OutputGroup {
+            name: String,
+            device: Device,
+            has_hw: bool,
+            bus_indices: Vec<usize>,
+        }
+        let mut out_groups: Vec<OutputGroup> = Vec::new();
+        for (b_idx, bus) in cfg.outputs.iter().enumerate() {
+            if bus.device_id == VIRTUAL_SILENT_ID {
+                continue;
+            }
+            let Some(dev) = resolve_output_device_strict(&host, &bus.device_id) else {
+                continue;
+            };
+            let dev_name = dev.name().unwrap_or_else(|_| bus.device_id.clone());
+            if let Some(g) = out_groups.iter_mut().find(|g| g.name == dev_name) {
+                g.bus_indices.push(b_idx);
+                if !bus.is_virtual {
+                    g.has_hw = true;
+                }
+            } else {
+                out_groups.push(OutputGroup {
+                    name: dev_name,
+                    device: dev,
+                    has_hw: !bus.is_virtual,
+                    bus_indices: vec![b_idx],
+                });
+            }
+        }
+
+        // Fallback to default output only when at least one hardware output is present
+        // and none could be strictly resolved.
+        if out_groups.is_empty() && cfg.outputs.iter().any(|o| !o.is_virtual) {
+            if let Some(dev) = host.default_output_device() {
+                let dev_name = dev.name().unwrap_or_else(|_| DEFAULT_DEVICE_ID.to_string());
+                let hw_idxs: Vec<usize> = cfg
+                    .outputs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| !o.is_virtual)
+                    .map(|(i, _)| i)
+                    .collect();
+                out_groups.push(OutputGroup {
+                    name: dev_name,
+                    device: dev,
+                    has_hw: true,
+                    bus_indices: hw_idxs,
+                });
+            }
+        }
+
+        if out_groups.is_empty() {
+            self.last_error = Some(
+                "No output audio device or virtual cable is assigned. Assign a Playback device to an OUT or BUS strip."
+                    .to_string(),
+            );
             return;
-        };
+        }
+
+        // Pick a hardware output group as master clock when available; otherwise first assigned bus group.
+        let master_group_pos = out_groups
+            .iter()
+            .position(|g| g.has_hw)
+            .unwrap_or(0);
+        let master_group = out_groups.remove(master_group_pos);
+        let out_device = master_group.device;
 
         let out_supported = match out_device.default_output_config() {
             Ok(c) => c,
@@ -409,33 +474,8 @@ impl AudioEngine {
         };
 
         let out_format = out_supported.sample_format();
-        let mut active_out_cfg: StreamConfig = out_supported.into();
-
-        // Apply preferred sample rate & buffer size when supported by the output device
-        if let Ok(ranges) = out_device.supported_output_configs() {
-            let target_ch = active_out_cfg.channels;
-            let req_sr = cfg.sample_rate;
-            let req_buf = cfg.buffer_size;
-
-            for range in ranges {
-                if range.sample_format() == out_format && range.channels() == target_ch {
-                    if req_sr > 0
-                        && req_sr >= range.min_sample_rate().0
-                        && req_sr <= range.max_sample_rate().0
-                    {
-                        active_out_cfg.sample_rate = SampleRate(req_sr);
-                    }
-                    if req_buf > 0 {
-                        if let SupportedBufferSize::Range { min, max } = *range.buffer_size() {
-                            if req_buf >= min && req_buf <= max {
-                                active_out_cfg.buffer_size = BufferSize::Fixed(req_buf);
-                            }
-                        }
-                    }
-                    break;
-                }
-            }
-        }
+        let active_out_cfg =
+            select_output_config(&out_device, out_supported, cfg.sample_rate, cfg.buffer_size);
 
         let out_sr = active_out_cfg.sample_rate.0 as f32;
         let out_channels = active_out_cfg.channels as usize;
@@ -524,6 +564,77 @@ impl AudioEngine {
             }
         }
 
+        // Build per-bus routing masks for master output and lock-free SPSC rings for every
+        // secondary hardware output / virtual playback cable.
+        let mut master_bus_mask: Vec<bool> = vec![false; bus_states.len()];
+        for &b_idx in &master_group.bus_indices {
+            if let Some(slot) = master_bus_mask.get_mut(b_idx) {
+                *slot = true;
+            }
+        }
+
+        let mut bus_ring_sinks: Vec<Option<Arc<StereoRingBuffer>>> =
+            vec![None; bus_states.len()];
+        let use_lim_sec = cfg.limiter_enabled;
+        for group in out_groups {
+            let Ok(sec_supported) = group.device.default_output_config() else {
+                continue;
+            };
+            let sec_format = sec_supported.sample_format();
+            let sec_cfg =
+                select_output_config(&group.device, sec_supported, cfg.sample_rate, cfg.buffer_size);
+            let sec_channels = sec_cfg.channels as usize;
+
+            let mut sec_rings: Vec<Arc<StereoRingBuffer>> =
+                Vec::with_capacity(group.bus_indices.len());
+            for &b_idx in &group.bus_indices {
+                if b_idx < bus_ring_sinks.len() {
+                    let ring = Arc::new(StereoRingBuffer::new(4096));
+                    bus_ring_sinks[b_idx] = Some(ring.clone());
+                    sec_rings.push(ring);
+                }
+            }
+            if sec_rings.is_empty() {
+                continue;
+            }
+
+            let err_sec = |err| {
+                eprintln!("[native-audio] secondary output stream error: {err}");
+            };
+            let sec_block = move |frames: usize, write_sample: &mut dyn FnMut(usize, f32, f32)| {
+                for frame_idx in 0..frames {
+                    let mut sl = 0.0_f32;
+                    let mut sr = 0.0_f32;
+                    for ring in &sec_rings {
+                        let (l, r) = ring.pop_frame();
+                        sl += l;
+                        sr += r;
+                    }
+                    if use_lim_sec {
+                        sl = soft_limit(sl);
+                        sr = soft_limit(sr);
+                    } else {
+                        sl = sl.clamp(-1.0, 1.0);
+                        sr = sr.clamp(-1.0, 1.0);
+                    }
+                    write_sample(frame_idx, sl, sr);
+                }
+            };
+
+            if let Ok(sec_stream) = build_output_stream_for_format(
+                &group.device,
+                &sec_cfg,
+                sec_format,
+                sec_channels,
+                sec_block,
+                err_sec,
+            ) {
+                if sec_stream.play().is_ok() {
+                    active_streams.push(sec_stream);
+                }
+            }
+        }
+
         let live_params = self.live_params.clone();
         let global_max_peak = self.meters.global_max_peak.clone();
         let cb_period_atom = self.callback_period_ms.clone();
@@ -531,7 +642,6 @@ impl AudioEngine {
         let mut last_cb_start: Option<Instant> = None;
         let mut cached_params = live_params.lock().unwrap().clone();
         let mut cached_version = cached_params.version;
-        let primary_hw_idx = cfg.outputs.iter().position(|b| !b.is_virtual);
 
         let mut bus_accum: Vec<(f32, f32)> = vec![(0.0, 0.0); bus_states.len()];
         let mut dry: Vec<(f32, f32)> = vec![(0.0, 0.0); input_states.len()];
@@ -647,10 +757,12 @@ impl AudioEngine {
                         bus_peaks[b_idx] = bpk;
                     }
 
-                    if !bus.is_virtual && (primary_hw_idx.is_none() || primary_hw_idx == Some(b_idx))
-                    {
+                    if master_bus_mask.get(b_idx).copied().unwrap_or(false) {
                         master_l += bl;
                         master_r += br;
+                    }
+                    if let Some(Some(ring)) = bus_ring_sinks.get(b_idx) {
+                        ring.push_frame(bl, br);
                     }
                 }
 
@@ -806,6 +918,38 @@ where
     }
 }
 
+fn select_output_config(
+    device: &Device,
+    supported: cpal::SupportedStreamConfig,
+    req_sr: u32,
+    req_buf: u32,
+) -> StreamConfig {
+    let out_format = supported.sample_format();
+    let mut active_cfg: StreamConfig = supported.into();
+    if let Ok(ranges) = device.supported_output_configs() {
+        let target_ch = active_cfg.channels;
+        for range in ranges {
+            if range.sample_format() == out_format && range.channels() == target_ch {
+                if req_sr > 0
+                    && req_sr >= range.min_sample_rate().0
+                    && req_sr <= range.max_sample_rate().0
+                {
+                    active_cfg.sample_rate = SampleRate(req_sr);
+                }
+                if req_buf > 0 {
+                    if let SupportedBufferSize::Range { min, max } = *range.buffer_size() {
+                        if req_buf >= min && req_buf <= max {
+                            active_cfg.buffer_size = BufferSize::Fixed(req_buf);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+    active_cfg
+}
+
 fn resolve_input_device(host: &cpal::Host, id: &str) -> Option<Device> {
     if id == DEFAULT_DEVICE_ID {
         return host.default_input_device();
@@ -813,17 +957,18 @@ fn resolve_input_device(host: &cpal::Host, id: &str) -> Option<Device> {
     host.input_devices()
         .ok()?
         .find(|d| d.name().ok().as_deref() == Some(id))
-        .or_else(|| host.default_input_device())
 }
 
-fn resolve_output_device(host: &cpal::Host, id: &str) -> Option<Device> {
+fn resolve_output_device_strict(host: &cpal::Host, id: &str) -> Option<Device> {
+    if id == VIRTUAL_SILENT_ID {
+        return None;
+    }
     if id == DEFAULT_DEVICE_ID {
         return host.default_output_device();
     }
     host.output_devices()
         .ok()?
         .find(|d| d.name().ok().as_deref() == Some(id))
-        .or_else(|| host.default_output_device())
 }
 
 #[inline]

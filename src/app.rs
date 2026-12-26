@@ -1217,7 +1217,7 @@ impl MixerApp {
                                 tr.inputs,
                                 self.config.inputs.len(),
                                 !self.config.inputs.is_empty(),
-                                self.config.inputs.len() < 12,
+                                self.config.inputs.len() < 16,
                                 tokens,
                             );
                             remove_last_input = rem;
@@ -1601,7 +1601,7 @@ impl MixerApp {
                                 tr.hardware,
                                 hw_count,
                                 hw_count > 0,
-                                self.config.outputs.len() < 12,
+                                self.config.outputs.len() < 16,
                                 tokens,
                             );
                             remove_last_hw = rem;
@@ -1703,7 +1703,7 @@ impl MixerApp {
                                 tr.buses,
                                 bus_count,
                                 bus_count > 0,
-                                self.config.outputs.len() < 12,
+                                self.config.outputs.len() < 16,
                                 tokens,
                             );
                             remove_last_bus = rem;
@@ -2279,7 +2279,11 @@ fn draw_output_strip(
     let inner_h = strip_h - 14.0;
 
     let src_h = if show_source_badges { 13.0 } else { 0.0 };
-    let fader_h = (inner_h - 95.0 - src_h).max(116.0);
+    let fader_h = if bus.is_virtual {
+        (inner_h - 121.0 - src_h).max(106.0)
+    } else {
+        (inner_h - 95.0 - src_h).max(116.0)
+    };
 
     let level = signal_glow(ui, &bus.id, allow_glow && !bus.mute, peak);
     let base_alpha = if tokens.dark { 162.0 } else { 198.0 };
@@ -2339,34 +2343,37 @@ fn draw_output_strip(
                     ui.add_space(4.0);
 
                     if bus.is_virtual {
-                        if dsp_stats_button(ui, bus.dsp.len(), tokens)
-                            .clicked()
-                        {
+                        if dsp_stats_button(ui, bus.dsp.len(), tokens).clicked() {
                             open_eq = true;
                         }
-                    } else {
-                        let combo_w = (inner_w - 4.0).max(58.0);
-                        let max_chars = ((combo_w - 20.0) / 6.3).floor().max(5.0) as usize;
-                        let cur_label = output_devices
-                            .iter()
-                            .find(|d| d.id == bus.device_id)
-                            .map(|d| d.label.as_str())
-                            .unwrap_or(tr.default_speaker);
-                        let shown = truncate_chars(cur_label, max_chars);
-                        egui::ComboBox::from_id_salt(("out_dev", &bus.id))
-                            .width(combo_w)
-                            .selected_text(RichText::new(shown).size(10.0))
-                            .show_ui(ui, |ui| {
-                                for d in output_devices {
-                                    if ui
-                                        .selectable_value(&mut bus.device_id, d.id.clone(), &d.label)
-                                        .changed()
-                                    {
-                                        *restart_needed = true;
-                                    }
-                                }
-                            });
+                        ui.add_space(4.0);
                     }
+                    let combo_w = (inner_w - 4.0).max(58.0);
+                    let max_chars = ((combo_w - 20.0) / 6.3).floor().max(5.0) as usize;
+                    let fallback_lbl = if bus.is_virtual {
+                        "No Cable"
+                    } else {
+                        tr.default_speaker
+                    };
+                    let cur_label = output_devices
+                        .iter()
+                        .find(|d| d.id == bus.device_id)
+                        .map(|d| d.label.as_str())
+                        .unwrap_or(fallback_lbl);
+                    let shown = truncate_chars(cur_label, max_chars);
+                    egui::ComboBox::from_id_salt(("out_dev", &bus.id))
+                        .width(combo_w)
+                        .selected_text(RichText::new(shown).size(10.0))
+                        .show_ui(ui, |ui| {
+                            for d in output_devices {
+                                if ui
+                                    .selectable_value(&mut bus.device_id, d.id.clone(), &d.label)
+                                    .changed()
+                                {
+                                    *restart_needed = true;
+                                }
+                            }
+                        });
 
                     ui.add_space(6.0);
 

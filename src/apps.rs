@@ -412,7 +412,7 @@ mod imp {
         state
             .apps
             .sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
-        state
+        state.apps
     }
 
     pub fn find_pids_for_exes(exes: &[String]) -> Vec<(String, u32)> {

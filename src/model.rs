@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 pub const VIRTUAL_SILENT_ID: &str = "__virtual_silent__";
+pub const VIRTUAL_APP_CAPTURE_ID: &str = "__app_capture__";
 pub const TEST_TONE_ID: &str = "__test_signal__";
 pub const DEFAULT_DEVICE_ID: &str = "__default__";
 
@@ -498,6 +499,8 @@ pub struct InputChannel {
     pub fx: InputFx,
     #[serde(default)]
     pub dsp: Vec<DspNode>,
+    #[serde(default)]
+    pub assigned_apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -646,6 +649,7 @@ impl Default for AppConfig {
                     output_ids: vec!["hw-1".to_string(), "bus-1".to_string()],
                     fx: InputFx::default(),
                     dsp: Vec::new(),
+                    assigned_apps: Vec::new(),
                 },
                 InputChannel {
                     id: "in-2".to_string(),
@@ -662,6 +666,7 @@ impl Default for AppConfig {
                     ],
                     fx: InputFx::default(),
                     dsp: Vec::new(),
+                    assigned_apps: Vec::new(),
                 },
                 InputChannel {
                     id: "in-3".to_string(),
@@ -678,6 +683,7 @@ impl Default for AppConfig {
                     ],
                     fx: InputFx::default(),
                     dsp: Vec::new(),
+                    assigned_apps: Vec::new(),
                 },
             ],
             outputs: vec![

@@ -1,6 +1,10 @@
+use crate::apps::{find_pids_for_exes, AppLoopbackHandle};
 use crate::dsp::{soft_limit, StereoRingBuffer};
 use crate::fx::{NodeMeter, NodeMeterSnap, NodeProc};
-use crate::model::{db_to_gain, AppConfig, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_SILENT_ID};
+use crate::model::{
+    db_to_gain, AppConfig, DEFAULT_DEVICE_ID, TEST_TONE_ID, VIRTUAL_APP_CAPTURE_ID,
+    VIRTUAL_SILENT_ID,
+};
 use crate::nodes::DspNode;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, SampleFormat, SampleRate, Stream, StreamConfig, SupportedBufferSize};
@@ -76,6 +80,7 @@ impl Default for LiveParams {
 
 struct InputDspState {
     ring: Arc<StereoRingBuffer>,
+    app_rings: Vec<Arc<StereoRingBuffer>>,
     peak: Arc<AtomicU32>,
     phase: f32,
 }
@@ -163,6 +168,7 @@ pub struct AudioEngine {
     procs: HashMap<u64, Arc<Mutex<NodeProc>>>,
     node_meters: HashMap<u64, Arc<NodeMeter>>,
     streams: Vec<Stream>,
+    app_captures: Vec<AppLoopbackHandle>,
     param_version: u64,
 }
 
@@ -183,6 +189,7 @@ impl AudioEngine {
             procs: HashMap::new(),
             node_meters: HashMap::new(),
             streams: Vec::new(),
+            app_captures: Vec::new(),
             param_version: 1,
         };
         engine.refresh_devices();
@@ -236,6 +243,10 @@ impl AudioEngine {
             DeviceEntry {
                 id: DEFAULT_DEVICE_ID.to_string(),
                 label: "Default Microphone".to_string(),
+            },
+            DeviceEntry {
+                id: VIRTUAL_APP_CAPTURE_ID.to_string(),
+                label: "App Capture (No Cable)".to_string(),
             },
             DeviceEntry {
                 id: VIRTUAL_SILENT_ID.to_string(),
@@ -377,6 +388,7 @@ impl AudioEngine {
     }
 
     pub fn stop(&mut self) {
+        self.app_captures.clear();
         self.streams.clear();
         self.running = false;
         self.running_flag.store(false, Ordering::Relaxed);
@@ -489,11 +501,22 @@ impl AudioEngine {
         // Pre-allocate DSP states aligned by vector index to cached_params (zero hashing in callback)
         let mut input_states: Vec<InputDspState> = Vec::with_capacity(cfg.inputs.len());
         let mut capture_targets: HashMap<String, Vec<Arc<StereoRingBuffer>>> = HashMap::new();
+        let mut active_app_captures: Vec<AppLoopbackHandle> = Vec::new();
 
         for ch in &cfg.inputs {
             let ring = Arc::new(StereoRingBuffer::new(4096));
             let peak = self.meters.input_atom(&ch.id);
-            if ch.device_id != VIRTUAL_SILENT_ID && ch.device_id != TEST_TONE_ID {
+            let mut app_rings: Vec<Arc<StereoRingBuffer>> = Vec::new();
+            let use_app_capture = ch.device_id == VIRTUAL_APP_CAPTURE_ID
+                || (ch.device_id == VIRTUAL_SILENT_ID && !ch.assigned_apps.is_empty());
+            if use_app_capture {
+                for (_exe, pid) in find_pids_for_exes(&ch.assigned_apps) {
+                    let ar = Arc::new(StereoRingBuffer::new(4096));
+                    let handle = AppLoopbackHandle::spawn(pid, self.active_sample_rate, ar.clone());
+                    app_rings.push(ar);
+                    active_app_captures.push(handle);
+                }
+            } else if ch.device_id != VIRTUAL_SILENT_ID && ch.device_id != TEST_TONE_ID {
                 capture_targets
                     .entry(ch.device_id.clone())
                     .or_default()
@@ -501,6 +524,7 @@ impl AudioEngine {
             }
             input_states.push(InputDspState {
                 ring,
+                app_rings,
                 peak,
                 phase: 0.0,
             });
@@ -700,7 +724,30 @@ impl AudioEngine {
                     .zip(dry.iter_mut())
                 {
                     *slot = match inp.device_id.as_str() {
-                        VIRTUAL_SILENT_ID => (0.0, 0.0),
+                        VIRTUAL_APP_CAPTURE_ID => {
+                            let mut l = 0.0_f32;
+                            let mut r = 0.0_f32;
+                            for ar in &st.app_rings {
+                                let (al, ar_s) = ar.pop_frame();
+                                l += al;
+                                r += ar_s;
+                            }
+                            (l, r)
+                        }
+                        VIRTUAL_SILENT_ID => {
+                            if st.app_rings.is_empty() {
+                                (0.0, 0.0)
+                            } else {
+                                let mut l = 0.0_f32;
+                                let mut r = 0.0_f32;
+                                for ar in &st.app_rings {
+                                    let (al, ar_s) = ar.pop_frame();
+                                    l += al;
+                                    r += ar_s;
+                                }
+                                (l, r)
+                            }
+                        }
                         TEST_TONE_ID => {
                             let s = (st.phase * TAU).sin() * 0.22;
                             st.phase = (st.phase + 220.0 / out_sr) % 1.0;
@@ -827,6 +874,7 @@ impl AudioEngine {
                 }
                 active_streams.push(out_stream);
                 self.streams = active_streams;
+                self.app_captures = active_app_captures;
                 self.running = true;
                 self.running_flag.store(true, Ordering::Relaxed);
             }

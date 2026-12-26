@@ -4,17 +4,16 @@ use crate::i18n::Strings;
 use crate::model::{
     bus_rgb, config_path, default_eq_bands, gain_to_db, hardware_rgb, load_config, save_config,
     AppConfig, HotkeyAction, InputChannel, InputFx, OutputBus, Skin, UpdateSchedule,
-    DEFAULT_DEVICE_ID, VIRTUAL_SILENT_ID,
+    DEFAULT_DEVICE_ID, VIRTUAL_APP_CAPTURE_ID, VIRTUAL_SILENT_ID,
 };
 use crate::settings_ui::{draw_settings_view, SettingsUiState};
 use crate::ui_widgets::{
-    blend, bottom_dsp_pill, build_glass_backdrop_image, dsp_stats_button, empty_section_placeholder,
-    fx_patch_button, header_sep_dot, header_telemetry_button, paint_glass_backdrop_texture,
-    paint_glass_sheen, paint_mute_glow, pill_action_button, purple_tab_pill, rgb, rgba,
-    section_divider_handle, section_header_stepper, send_pill_button,
-    status_badge_pill, strip_resize_edge, studio_fader, subtle_close_button,
-    top_tab_pill, truncate_chars, window_control_button, ThemeTokens,
-    WinBtnKind,
+    app_lasso_button, blend, bottom_dsp_pill, build_glass_backdrop_image, dsp_stats_button,
+    empty_section_placeholder, fx_patch_button, header_sep_dot, header_telemetry_button,
+    paint_glass_backdrop_texture, paint_glass_sheen, paint_mute_glow, pill_action_button,
+    purple_tab_pill, rgb, rgba, section_divider_handle, section_header_stepper, send_pill_button,
+    status_badge_pill, strip_resize_edge, studio_fader, subtle_close_button, top_tab_pill,
+    truncate_chars, window_control_button, ThemeTokens, WinBtnKind,
 };
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Stroke, StrokeKind, Vec2};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -68,6 +67,9 @@ pub struct MixerApp {
     tray_hidden: bool,
     tray: crate::tray::TrayHandle,
     last_window_size: Vec2,
+    app_assign_ch: Option<String>,
+    running_apps: Vec<crate::apps::RunningApp>,
+    app_search: String,
 }
 
 impl MixerApp {
@@ -172,6 +174,9 @@ impl MixerApp {
             tray_hidden: start_hidden,
             tray,
             last_window_size: Vec2::new(1380.0, 820.0),
+            app_assign_ch: None,
+            running_apps: Vec::new(),
+            app_search: String::new(),
         }
     }
 
@@ -1040,6 +1045,7 @@ impl MixerApp {
 
         let mut toggle_sends: Vec<(String, String)> = Vec::new();
         let mut open_modal: Option<ModalTarget> = None;
+        let mut toggle_app_assign: Option<String> = None;
         let mut strip_resizes: Vec<(String, f32)> = Vec::new();
         let mut strip_resets: Vec<String> = Vec::new();
         let mut changed = false;
@@ -1333,15 +1339,20 @@ impl MixerApp {
 
                                                             ui.add_space(4.0);
 
-                                                            // 2. Device selector + FX patch button
+                                                            // 2. Device selector + App Lasso + FX patch button
                                                             ui.horizontal(|ui| {
                                                                 ui.spacing_mut().item_spacing.x = 4.0;
-                                                                let combo_w =
-                                                                    (inner_w - 42.0).max(58.0);
+                                                                let lasso_w = if ch.assigned_apps.is_empty() {
+                                                                    26.0
+                                                                } else {
+                                                                    22.0
+                                                                };
+                                                                let combo_w = (inner_w - 34.0 - lasso_w - 8.0)
+                                                                    .max(52.0);
                                                                 let max_chars =
                                                                     ((combo_w - 22.0) / 6.3)
                                                                         .floor()
-                                                                        .max(6.0)
+                                                                        .max(5.0)
                                                                         as usize;
                                                                 let cur_label = input_devices
                                                                     .iter()
@@ -1372,6 +1383,20 @@ impl MixerApp {
                                                                         }
                                                                     }
                                                                 });
+
+                                                                if app_lasso_button(
+                                                                    ui,
+                                                                    ch.assigned_apps.len(),
+                                                                    tokens,
+                                                                )
+                                                                .on_hover_text(
+                                                                    "Assign apps to this channel",
+                                                                )
+                                                                .clicked()
+                                                                {
+                                                                    toggle_app_assign =
+                                                                        Some(ch.id.clone());
+                                                                }
 
                                                                 if fx_patch_button(
                                                                     ui, ch.use_fx, tokens,
@@ -1824,6 +1849,7 @@ impl MixerApp {
                     .unwrap_or_default(),
                 fx: InputFx::default(),
                 dsp: Vec::new(),
+                assigned_apps: Vec::new(),
             });
             restart_needed = true;
         }
@@ -1884,6 +1910,15 @@ impl MixerApp {
 
         if let Some(m) = open_modal {
             self.modal = Some(m);
+        }
+        if let Some(ch_id) = toggle_app_assign {
+            if self.app_assign_ch.as_deref() == Some(ch_id.as_str()) {
+                self.app_assign_ch = None;
+            } else {
+                self.running_apps = crate::apps::list_running_apps();
+                self.app_search.clear();
+                self.app_assign_ch = Some(ch_id);
+            }
         }
 
         if restart_needed {
@@ -2250,6 +2285,432 @@ impl MixerApp {
             if close {
                 self.pending_delete = None;
             }
+        }
+    }
+
+    fn draw_app_assign_popover(&mut self, ctx: &egui::Context, tokens: ThemeTokens) {
+        let Some(target_id) = self.app_assign_ch.clone() else {
+            return;
+        };
+        let Some(target_idx) = self.config.inputs.iter().position(|c| c.id == target_id) else {
+            self.app_assign_ch = None;
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.app_assign_ch = None;
+            return;
+        }
+
+        let ch_label = self.config.inputs[target_idx].label.clone();
+        let ch_device_id = self.config.inputs[target_idx].device_id.clone();
+        let assigned_here: Vec<String> = self.config.inputs[target_idx].assigned_apps.clone();
+        let other_assignments: Vec<(String, String)> = self
+            .config
+            .inputs
+            .iter()
+            .filter(|c| c.id != target_id)
+            .flat_map(|c| {
+                c.assigned_apps
+                    .iter()
+                    .map(|exe| (exe.to_lowercase(), c.label.clone()))
+            })
+            .collect();
+
+        let cyan = Color32::from_rgb(0x22, 0xd3, 0xee);
+        let screen = ctx.screen_rect();
+        let pop_w = 340.0_f32.min((screen.width() - 28.0).max(260.0));
+        let max_h = (screen.height() - 100.0).max(260.0);
+
+        let mut close_pop = false;
+        let mut do_refresh = false;
+        let mut toggle_exe: Option<String> = None;
+        let mut remove_exe: Option<String> = None;
+        let mut switch_to_app_capture = false;
+
+        egui::Window::new("Assign Apps")
+            .id(egui::Id::new("app_assign_popover"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .constrain(true)
+            .fixed_size(Vec2::new(pop_w, max_h.min(480.0)))
+            .default_pos(Pos2::new(
+                (screen.center().x - pop_w * 0.5).max(screen.left() + 12.0),
+                (screen.top() + 72.0).min(screen.bottom() - 280.0),
+            ))
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(tokens.bg_card.to_opaque())
+                    .stroke(Stroke::new(1.0_f32, tokens.border))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::same(14)),
+            )
+            .show(ctx, |ui| {
+                // Header
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("◉")
+                            .size(13.0)
+                            .color(cyan),
+                    );
+                    ui.label(
+                        RichText::new("App Lasso")
+                            .size(12.5)
+                            .strong()
+                            .color(tokens.text_strong),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if subtle_close_button(ui, "Close", tokens).clicked() {
+                            close_pop = true;
+                        }
+                        if ui
+                            .small_button(RichText::new("↻").size(12.0))
+                            .on_hover_text("Refresh open apps")
+                            .clicked()
+                        {
+                            do_refresh = true;
+                        }
+                    });
+                });
+
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("ASSIGN APPS TO")
+                        .monospace()
+                        .size(9.5)
+                        .color(tokens.text_weak),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&ch_label)
+                            .size(15.0)
+                            .strong()
+                            .color(tokens.text_strong),
+                    );
+                    if ch_device_id == VIRTUAL_APP_CAPTURE_ID {
+                        status_badge_pill(ui, "APP CAPTURE", cyan, true, tokens);
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.app_search)
+                        .desired_width(ui.available_width())
+                        .hint_text("Search open apps..."),
+                );
+
+                ui.add_space(8.0);
+                let needle = self.app_search.trim().to_lowercase();
+                let open_list_h = (ui.available_height() - 108.0).max(120.0);
+
+                egui::ScrollArea::vertical()
+                    .id_salt("app_assign_list")
+                    .max_height(open_list_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("Open right now")
+                                .size(10.0)
+                                .color(tokens.text_weak),
+                        );
+                        ui.add_space(4.0);
+
+                        let filtered: Vec<&crate::apps::RunningApp> = self
+                            .running_apps
+                            .iter()
+                            .filter(|a| {
+                                needle.is_empty()
+                                    || a.display_name.to_lowercase().contains(&needle)
+                                    || a.exe_name.contains(&needle)
+                            })
+                            .collect();
+
+                        if filtered.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new("No matching open apps found. Click ↻ to refresh.")
+                                    .size(10.5)
+                                    .color(tokens.text_weak),
+                            );
+                        }
+
+                        for app in filtered {
+                            let is_here = assigned_here
+                                .iter()
+                                .any(|e| e.eq_ignore_ascii_case(&app.exe_name));
+                            let on_other = other_assignments
+                                .iter()
+                                .find(|(exe, _)| exe == &app.exe_name)
+                                .map(|(_, lbl)| lbl.as_str());
+
+                            let row_resp = egui::Frame::new()
+                                .fill(if is_here {
+                                    cyan.linear_multiply(if tokens.dark { 0.14 } else { 0.12 })
+                                } else {
+                                    tokens.bg_inset
+                                })
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    if is_here {
+                                        cyan.linear_multiply(0.55)
+                                    } else {
+                                        tokens.border_soft
+                                    },
+                                ))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(8, 6))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        // Colored initial badge
+                                        let badge_col = app_badge_color(&app.exe_name);
+                                        let (br, _) = ui.allocate_exact_size(
+                                            Vec2::new(26.0, 26.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().rect_filled(
+                                            br,
+                                            CornerRadius::same(6),
+                                            badge_col,
+                                        );
+                                        let init_ch = app
+                                            .display_name
+                                            .chars()
+                                            .next()
+                                            .unwrap_or('A')
+                                            .to_uppercase()
+                                            .to_string();
+                                        ui.painter().text(
+                                            br.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            init_ch,
+                                            FontId::proportional(13.0),
+                                            Color32::WHITE,
+                                        );
+
+                                        ui.add_space(4.0);
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 1.0;
+                                            ui.label(
+                                                RichText::new(&app.display_name)
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(tokens.text_strong),
+                                            );
+                                            let (status_txt, status_col) = if is_here {
+                                                ("Here".to_string(), cyan)
+                                            } else if let Some(other) = on_other {
+                                                (format!("On {other}"), tokens.accent_purple)
+                                            } else {
+                                                ("System default".to_string(), tokens.text_weak)
+                                            };
+                                            ui.label(
+                                                RichText::new(status_txt)
+                                                    .size(9.5)
+                                                    .color(status_col),
+                                            );
+                                        });
+
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if pill_action_button(
+                                                    ui,
+                                                    if is_here { "✓" } else { "+" },
+                                                    28.0,
+                                                    24.0,
+                                                    is_here,
+                                                    cyan,
+                                                    Color32::from_rgb(0x05, 0x16, 0x1a),
+                                                    tokens,
+                                                )
+                                                .on_hover_text(if is_here {
+                                                    "Remove from this channel"
+                                                } else {
+                                                    "Capture this app on this channel"
+                                                })
+                                                .clicked()
+                                                {
+                                                    toggle_exe = Some(app.exe_name.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            if !app.window_title.is_empty() {
+                                row_resp
+                                    .response
+                                    .on_hover_text(format!("{}\n{}", app.exe_name, app.window_title));
+                            }
+                            ui.add_space(4.0);
+                        }
+
+                        // Assigned apps not currently open
+                        let offline: Vec<String> = assigned_here
+                            .iter()
+                            .filter(|exe| {
+                                !self
+                                    .running_apps
+                                    .iter()
+                                    .any(|a| a.exe_name.eq_ignore_ascii_case(exe))
+                            })
+                            .cloned()
+                            .collect();
+                        if !offline.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new("Not open")
+                                    .size(10.0)
+                                    .color(tokens.text_weak),
+                            );
+                            ui.add_space(4.0);
+                            for exe in offline {
+                                egui::Frame::new()
+                                    .fill(tokens.bg_inset)
+                                    .stroke(Stroke::new(1.0_f32, tokens.border_soft))
+                                    .corner_radius(CornerRadius::same(7))
+                                    .inner_margin(Margin::symmetric(8, 5))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(&exe)
+                                                    .monospace()
+                                                    .size(10.5)
+                                                    .color(tokens.text_mid),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if subtle_close_button(ui, "Remove", tokens)
+                                                        .clicked()
+                                                    {
+                                                        remove_exe = Some(exe.clone());
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                                ui.add_space(3.0);
+                            }
+                        }
+                    });
+
+                ui.add_space(8.0);
+                let (sep_r, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), 1.0),
+                    egui::Sense::hover(),
+                );
+                ui.painter()
+                    .rect_filled(sep_r, CornerRadius::ZERO, tokens.border_soft);
+                ui.add_space(6.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    if ch_device_id != VIRTUAL_APP_CAPTURE_ID
+                        && pill_action_button(
+                            ui,
+                            "Use App Capture",
+                            116.0,
+                            24.0,
+                            true,
+                            cyan,
+                            Color32::from_rgb(0x05, 0x16, 0x1a),
+                            tokens,
+                        )
+                        .clicked()
+                    {
+                        switch_to_app_capture = true;
+                    }
+                    if ui
+                        .button(RichText::new("Windows App Volume ↗").size(10.5))
+                        .on_hover_text("Open Windows Sound App Volume & Device Preferences")
+                        .clicked()
+                    {
+                        crate::apps::open_windows_app_audio_settings();
+                    }
+                });
+
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Uses Windows 10/11 per-app capture (no virtual cable needed). To avoid hearing an app twice, mute or route it in Windows App Volume.",
+                    )
+                    .size(9.2)
+                    .color(tokens.text_weak),
+                );
+            });
+
+        if do_refresh {
+            self.running_apps = crate::apps::list_running_apps();
+        }
+        let mut restart_needed = false;
+        if let Some(exe) = toggle_exe {
+            let exe_l = exe.to_lowercase();
+            let already_here = self.config.inputs[target_idx]
+                .assigned_apps
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(&exe_l));
+            if already_here {
+                self.config.inputs[target_idx]
+                    .assigned_apps
+                    .retain(|e| !e.eq_ignore_ascii_case(&exe_l));
+            } else {
+                // Keep each app uniquely assigned across channels.
+                for ch in &mut self.config.inputs {
+                    ch.assigned_apps.retain(|e| !e.eq_ignore_ascii_case(&exe_l));
+                }
+                self.config.inputs[target_idx].assigned_apps.push(exe_l);
+                if self.config.inputs[target_idx].device_id == VIRTUAL_SILENT_ID {
+                    self.config.inputs[target_idx].device_id =
+                        VIRTUAL_APP_CAPTURE_ID.to_string();
+                }
+            }
+            restart_needed = true;
+        }
+        if let Some(exe) = remove_exe {
+            self.config.inputs[target_idx]
+                .assigned_apps
+                .retain(|e| !e.eq_ignore_ascii_case(&exe));
+            restart_needed = true;
+        }
+        if switch_to_app_capture {
+            self.config.inputs[target_idx].device_id = VIRTUAL_APP_CAPTURE_ID.to_string();
+            restart_needed = true;
+        }
+        if restart_needed {
+            self.restart_engine_if_running();
+        }
+        if close_pop {
+            self.app_assign_ch = None;
+        }
+    }
+}
+
+fn app_badge_color(exe_lower: &str) -> Color32 {
+    match exe_lower {
+        "brave.exe" => Color32::from_rgb(0xf9, 0x73, 0x16),
+        "chrome.exe" => Color32::from_rgb(0x3b, 0x82, 0xf6),
+        "msedge.exe" => Color32::from_rgb(0x06, 0xb6, 0xd4),
+        "firefox.exe" => Color32::from_rgb(0xea, 0x58, 0x0c),
+        "discord.exe" => Color32::from_rgb(0x58, 0x65, 0xf2),
+        "spotify.exe" => Color32::from_rgb(0x1d, 0xb9, 0x54),
+        "steam.exe" => Color32::from_rgb(0x1b, 0x28, 0x38),
+        "obs64.exe" => Color32::from_rgb(0x47, 0x55, 0x69),
+        "vlc.exe" => Color32::from_rgb(0xf5, 0x9e, 0x0b),
+        _ => {
+            let mut h: u32 = 2166136261;
+            for b in exe_lower.bytes() {
+                h = (h ^ b as u32).wrapping_mul(16777619);
+            }
+            let palette = [
+                [0x63, 0x66, 0xf1],
+                [0x0e, 0xa5, 0xe9],
+                [0x10, 0xb9, 0x81],
+                [0xf5, 0x9e, 0x0b],
+                [0xec, 0x48, 0x99],
+                [0x8b, 0x5c, 0xf6],
+            ];
+            let c = palette[(h as usize) % palette.len()];
+            Color32::from_rgb(c[0], c[1], c[2])
         }
     }
 }
@@ -2621,6 +3082,7 @@ impl eframe::App for MixerApp {
 
         self.draw_header_popup(ctx, tr, tokens);
         self.draw_modal(ctx, tr, tokens);
+        self.draw_app_assign_popover(ctx, tokens);
 
         // Crisp subtle 1px border around frameless window when not maximized
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {

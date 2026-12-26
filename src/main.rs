@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 mod app;
+mod apps;
 mod audio;
 mod dsp;
 mod dsp_ui;

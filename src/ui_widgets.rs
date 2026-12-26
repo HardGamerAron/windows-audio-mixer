@@ -337,6 +337,63 @@ pub fn fx_patch_button(ui: &mut Ui, active: bool, tokens: ThemeTokens) -> Respon
     response
 }
 
+pub fn app_lasso_button(
+    ui: &mut Ui,
+    count: usize,
+    tokens: ThemeTokens,
+) -> Response {
+    let active = count > 0;
+    let accent = Color32::from_rgb(0x22, 0xd3, 0xee);
+    let label = if active {
+        format!("{count}")
+    } else {
+        "APP".to_string()
+    };
+    let font = FontId::monospace(8.5);
+    let w = if active { 22.0_f32 } else { 26.0_f32 };
+    let h = 22.0_f32;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let painter = ui.painter_at(rect);
+
+    let bg = if active {
+        if response.hovered() {
+            blend(accent, Color32::WHITE, 0.16)
+        } else {
+            accent.linear_multiply(if tokens.dark { 0.24 } else { 0.20 })
+        }
+    } else if response.hovered() {
+        blend(tokens.bg_inset, tokens.text_strong, 0.10)
+    } else {
+        tokens.bg_inset
+    };
+    let border = if active {
+        accent
+    } else if response.hovered() {
+        tokens.text_weak
+    } else {
+        tokens.border
+    };
+    let fg = if active {
+        if tokens.dark {
+            Color32::from_rgb(0x67, 0xe8, 0xf9)
+        } else {
+            Color32::from_rgb(0x0e, 0x74, 0x90)
+        }
+    } else {
+        tokens.text_weak
+    };
+
+    painter.rect_filled(rect, CornerRadius::same(6), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, border),
+        StrokeKind::Inside,
+    );
+    painter.text(rect.center(), Align2::CENTER_CENTER, &label, font, fg);
+    response
+}
+
 pub fn paint_mute_glow(painter: &Painter, rect: Rect, active: bool, color: Color32) {
     if active {
         painter.rect_stroke(

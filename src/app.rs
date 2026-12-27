@@ -6,7 +6,9 @@ use crate::model::{
     AppConfig, HotkeyAction, InputChannel, InputFx, OutputBus, Skin, UpdateSchedule,
     DEFAULT_DEVICE_ID, VIRTUAL_APP_CAPTURE_ID, VIRTUAL_SILENT_ID,
 };
-use crate::settings_ui::{draw_settings_view, SettingsUiState};
+use crate::settings_ui::{
+    draw_settings_view, next_free_virtual_cable, SettingsSubTab, SettingsUiState,
+};
 use crate::ui_widgets::{
     app_lasso_button, blend, bottom_dsp_pill, build_glass_backdrop_image,
     empty_section_placeholder, fx_patch_button, header_sep_dot, header_telemetry_button,
@@ -70,6 +72,7 @@ pub struct MixerApp {
     app_assign_ch: Option<String>,
     running_apps: Vec<crate::apps::RunningApp>,
     app_search: String,
+    cable_notice: Option<(String, bool)>, // (message, missing_driver)
 }
 
 impl MixerApp {
@@ -177,6 +180,7 @@ impl MixerApp {
             app_assign_ch: None,
             running_apps: Vec::new(),
             app_search: String::new(),
+            cable_notice: None,
         }
     }
 
@@ -1005,6 +1009,53 @@ impl MixerApp {
                     ui.label(RichText::new(err).color(Color32::from_rgb(0xfc, 0xa5, 0xa5)));
                 });
             ui.add_space(6.0);
+        }
+
+        if let Some((notice, needs_setup)) = self.cable_notice.clone() {
+            let accent = if needs_setup {
+                Color32::from_rgb(0x22, 0xd3, 0xee)
+            } else {
+                tokens.accent_mint
+            };
+            let mut dismiss = false;
+            let mut open_cables = false;
+            egui::Frame::new()
+                .fill(accent.linear_multiply(if tokens.dark { 0.14 } else { 0.12 }))
+                .stroke(Stroke::new(1.0_f32, accent.linear_multiply(0.55)))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                        ui.label(RichText::new(&notice).size(10.5).color(tokens.text_strong));
+                        if needs_setup
+                            && pill_action_button(
+                                ui,
+                                "Set up Cables",
+                                98.0,
+                                21.0,
+                                true,
+                                accent,
+                                Color32::from_rgb(0x05, 0x16, 0x1a),
+                                tokens,
+                            )
+                            .clicked()
+                        {
+                            open_cables = true;
+                        }
+                        if subtle_close_button(ui, "Dismiss", tokens).clicked() {
+                            dismiss = true;
+                        }
+                    });
+                });
+            ui.add_space(6.0);
+            if open_cables {
+                self.tab = ActiveTab::Settings;
+                self.settings_ui.sub_tab = SettingsSubTab::VirtualCables;
+                self.cable_notice = None;
+            } else if dismiss {
+                self.cable_notice = None;
+            }
         }
 
         let avail_w = ui.available_width().max(520.0);
@@ -1887,19 +1938,43 @@ impl MixerApp {
             }
         }
         if add_bus {
+            self.engine.refresh_devices();
             let id = self.config.alloc_id("bus");
             let num = bus_count + 1;
+            let bus_label = format!("BUS {num}");
+            let (dev_id, notice) = if let Some((cable_id, cable_name)) =
+                next_free_virtual_cable(&self.config, &self.engine)
+            {
+                (
+                    cable_id,
+                    (
+                        format!("{bus_label} auto-linked to virtual cable: {cable_name}"),
+                        false,
+                    ),
+                )
+            } else {
+                (
+                    VIRTUAL_SILENT_ID.to_string(),
+                    (
+                        format!(
+                            "{bus_label} created (no free virtual cable found). Install SteelSeries Sonar, VB-Cable, or Patchd to expose it to Windows apps."
+                        ),
+                        true,
+                    ),
+                )
+            };
             self.config.outputs.push(OutputBus {
                 id,
-                label: format!("BUS {num}"),
+                label: bus_label,
                 is_virtual: true,
-                device_id: VIRTUAL_SILENT_ID.to_string(),
+                device_id: dev_id,
                 gain_db: 0.0,
                 mute: false,
                 eq_enabled: true,
                 eq_bands: default_eq_bands(),
                 dsp: Vec::new(),
             });
+            self.cable_notice = Some(notice);
             restart_needed = true;
         }
 

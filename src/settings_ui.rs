@@ -2697,18 +2697,20 @@ fn draw_update_subtab(
 }
 
 #[derive(Clone)]
-struct DetectedCablePair {
-    key: String,
-    name: String,
-    driver_hint: &'static str,
-    playback_id: Option<String>,
-    recording_id: Option<String>,
+pub(crate) struct DetectedCablePair {
+    pub(crate) key: String,
+    pub(crate) name: String,
+    pub(crate) driver_hint: &'static str,
+    pub(crate) playback_id: Option<String>,
+    pub(crate) recording_id: Option<String>,
 }
 
 const VB_CABLE_URL: &str = "https://vb-audio.com/Cable/";
+const SONAR_URL: &str = "https://steelseries.com/gg/sonar";
+const PATCHD_URL: &str = "https://patchd.studio/";
 const DEFAULT_FOUR_BUS_LABELS: [&str; 4] = ["MIC", "GAME", "CALL", "MUSIC"];
 
-fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
+pub(crate) fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
     if name_lower.contains("vb-audio")
         || name_lower.contains("vb-cable")
         || name_lower.contains("cable-a")
@@ -2720,6 +2722,8 @@ fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
         || name_lower.contains("hi-fi cable")
     {
         Some("VB-Cable")
+    } else if name_lower.contains("steelseries sonar") || name_lower.contains("sonar - ") {
+        Some("Sonar")
     } else if name_lower.contains("voicemeeter") {
         Some("Voicemeeter")
     } else if name_lower.contains("patchd") {
@@ -2764,6 +2768,9 @@ fn normalize_cable_pair_key(label: &str) -> (String, String) {
         "Voicemeeter AUX".to_string()
     } else if lower.contains("voicemeeter") {
         "Voicemeeter VAIO".to_string()
+    } else if lower.contains("steelseries sonar") || lower.contains("sonar - ") {
+        let base = label.split('(').next().unwrap_or(label).trim();
+        base.replace("SteelSeries ", "")
     } else {
         let base = label
             .split('(')
@@ -2780,7 +2787,7 @@ fn normalize_cable_pair_key(label: &str) -> (String, String) {
     (key, pretty)
 }
 
-fn detect_virtual_cables(engine: &AudioEngine) -> Vec<DetectedCablePair> {
+pub(crate) fn detect_virtual_cables(engine: &AudioEngine) -> Vec<DetectedCablePair> {
     let mut pairs: Vec<DetectedCablePair> = Vec::new();
 
     for d in &engine.output_devices {
@@ -2860,6 +2867,27 @@ fn ensure_four_virtual_buses(cfg: &mut AppConfig) -> usize {
         added += 1;
     }
     added
+}
+
+pub(crate) fn next_free_virtual_cable(
+    cfg: &AppConfig,
+    engine: &AudioEngine,
+) -> Option<(String, String)> {
+    let pairs = detect_virtual_cables(engine);
+    let used: Vec<&str> = cfg
+        .outputs
+        .iter()
+        .filter(|o| o.is_virtual && o.device_id != VIRTUAL_SILENT_ID)
+        .map(|o| o.device_id.as_str())
+        .collect();
+    pairs.into_iter().find_map(|p| {
+        let pid = p.playback_id?;
+        if used.iter().any(|u| *u == pid.as_str()) {
+            None
+        } else {
+            Some((pid, p.name))
+        }
+    })
 }
 
 fn auto_pair_virtual_cables(cfg: &mut AppConfig, pairs: &[DetectedCablePair]) -> usize {
@@ -3250,12 +3278,12 @@ fn draw_virtual_cables_subtab(
 
     ui.add_space(10.0);
 
-    // ---- Card 3: VB-Cable Download & Setup Guide ----
+    // ---- Card 3: Virtual Cable Drivers & Setup Guide ----
     studio_card(
         ui,
         avail_w,
-        "Install VB-Cable (4+ Virtual Cables)",
-        "Because Windows requires a Microsoft-signed kernel driver for virtual sound devices, install VB-Cable directly from VB-Audio.",
+        "Install Virtual Cable Drivers (Sonar / VB-Cable / Patchd)",
+        "Because Windows requires a Microsoft-signed kernel driver for virtual sound devices, install one of these drivers — then clicking + on BUSES auto-binds each cable.",
         Some("OFFICIAL"),
         tokens,
         |ui| {
@@ -3263,8 +3291,22 @@ fn draw_virtual_cables_subtab(
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 if pill_action_button(
                     ui,
-                    "Get VB-Cable (Free — 1 Cable) ↗",
-                    212.0,
+                    "SteelSeries Sonar (Free — 5+ Ch) ↗",
+                    214.0,
+                    26.0,
+                    true,
+                    tokens.accent_mint,
+                    Color32::from_rgb(0x04, 0x13, 0x0d),
+                    tokens,
+                )
+                .clicked()
+                {
+                    open_external_url(SONAR_URL);
+                }
+                if pill_action_button(
+                    ui,
+                    "VB-Cable (Free + A+B/C+D) ↗",
+                    188.0,
                     26.0,
                     true,
                     tokens.accent_purple,
@@ -3275,15 +3317,15 @@ fn draw_virtual_cables_subtab(
                 {
                     open_external_url(VB_CABLE_URL);
                 }
-                if ui.button("Get VB-Cable A+B & C+D (+4 Cables) ↗").clicked() {
-                    open_external_url(VB_CABLE_URL);
+                if ui.button("Patchd Studio ↗").clicked() {
+                    open_external_url(PATCHD_URL);
                 }
             });
             ui.add_space(8.0);
             for step in [
-                "1. Download and install VB-Cable (and VB-Cable A+B / C+D for 4+ cables) as Administrator, then reboot Windows.",
-                "2. Open this tab and click Refresh Devices — all installed cables appear automatically above.",
-                "3. Click Ensure 4 Virtual Channels and Auto-Pair Cables to link BUS 1–4 to your virtual cables.",
+                "1. Install SteelSeries Sonar (free 5+ virtual channels), VB-Cable (+ A+B / C+D for 5 cables), or Patchd, then reboot if prompted.",
+                "2. Click Refresh Devices above — every installed cable pair (Sonar, VB-Cable, Voicemeeter, Patchd, VAC) is detected automatically.",
+                "3. Whenever you click + on BUSES in the mixer, it automatically binds the next unused virtual cable (or lets you pick one here).",
             ] {
                 ui.add(
                     egui::Label::new(RichText::new(step).size(10.0).color(tokens.text_mid)).wrap(),

@@ -49,6 +49,8 @@ PrivilegesRequiredOverridesAllowed=dialog
 ; Uninstaller configuration
 UninstallDisplayName={#MyAppName}
 UninstallFilesDir={app}\uninstaller
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

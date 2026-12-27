@@ -1,0 +1,65 @@
+; WAMVirtualCable.inf — Reference INF Template for 4 Custom Virtual Audio Cables
+; Pair with a compiled x64 WaveRT driver binary (WAMVirtualCable.sys) derived from
+; Microsoft's SysVAD sample (https://github.com/microsoft/Windows-driver-samples/tree/main/audio/sysvad).
+; NOTE: This template cannot be installed by itself without a compiled & signed .sys/.cat pair.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = MEDIA
+ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 12/27/2026,0.1.0.0
+CatalogFile = WAMVirtualCable.cat
+PnpLockdown = 1
+
+[SourceDisksNames]
+222 = %DiskDescription%,,,
+
+[SourceDisksFiles]
+WAMVirtualCable.sys = 222
+
+[SignatureAttributes]
+WAMVirtualCable.sys = SignatureAttributes.DRM
+
+[SignatureAttributes.DRM]
+DRMLevel = 1300
+
+[DestinationDirs]
+DefaultDestDir = 13 ; Driver Store
+
+[Manufacturer]
+%MfgName% = WAMDevices,NTamd64.10.0...19041
+
+[WAMDevices.NTamd64.10.0...19041]
+%WAMCable1.DeviceDesc% = WAMCable_Install, Root\WAMVirtualCable1
+%WAMCable2.DeviceDesc% = WAMCable_Install, Root\WAMVirtualCable2
+%WAMCable3.DeviceDesc% = WAMCable_Install, Root\WAMVirtualCable3
+%WAMCable4.DeviceDesc% = WAMCable_Install, Root\WAMVirtualCable4
+
+[WAMCable_Install]
+CopyFiles = WAMCable_CopyFiles
+Include   = ks.inf, wdmaudio.inf
+Needs     = KS.Registration, WDMAUDIO.Registration
+
+[WAMCable_CopyFiles]
+WAMVirtualCable.sys
+
+[WAMCable_Install.Services]
+AddService = WAMVirtualCable, 0x00000002, WAMCable_Service_Inst
+
+[WAMCable_Service_Inst]
+DisplayName   = %WAMCable.SvcDesc%
+ServiceType   = 1 ; SERVICE_KERNEL_DRIVER
+StartType     = 3 ; SERVICE_DEMAND_START
+ErrorControl  = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\WAMVirtualCable.sys
+
+[Strings]
+ProviderName         = "Windows Audio Mixer"
+MfgName              = "Windows Audio Mixer"
+DiskDescription      = "WAM Virtual Audio Cable Installation Media"
+WAMCable.SvcDesc     = "WAM Virtual Audio Cable Driver"
+WAMCable1.DeviceDesc = "WAM Cable 1 (Virtual Audio)"
+WAMCable2.DeviceDesc = "WAM Cable 2 (Virtual Audio)"
+WAMCable3.DeviceDesc = "WAM Cable 3 (Virtual Audio)"
+WAMCable4.DeviceDesc = "WAM Cable 4 (Virtual Audio)"

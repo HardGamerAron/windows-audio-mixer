@@ -2706,8 +2706,10 @@ pub(crate) struct DetectedCablePair {
 }
 
 const VB_CABLE_URL: &str = "https://vb-audio.com/Cable/";
+const SOUNDWEAVE_URL: &str = "https://soundweave.net/";
 const SONAR_URL: &str = "https://steelseries.com/gg/sonar";
 const PATCHD_URL: &str = "https://patchd.studio/";
+const VIRTUAL_AUDIO_DRIVER_URL: &str = "https://github.com/VirtualDrivers/Virtual-Audio-Driver";
 const DEFAULT_FOUR_BUS_LABELS: [&str; 4] = ["MIC", "GAME", "CALL", "MUSIC"];
 
 pub(crate) fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
@@ -2722,16 +2724,27 @@ pub(crate) fn virtual_driver_hint(name_lower: &str) -> Option<&'static str> {
         || name_lower.contains("hi-fi cable")
     {
         Some("VB-Cable")
+    } else if name_lower.contains("soundweave") {
+        Some("Soundweave")
     } else if name_lower.contains("steelseries sonar") || name_lower.contains("sonar - ") {
         Some("Sonar")
     } else if name_lower.contains("voicemeeter") {
         Some("Voicemeeter")
     } else if name_lower.contains("patchd") {
         Some("Patchd")
+    } else if name_lower.contains("synchronous audio") {
+        Some("SAR")
     } else if name_lower.contains("virtual audio cable")
         || (name_lower.contains("line ") && name_lower.contains("virtual"))
     {
         Some("VAC")
+    } else if name_lower.contains("virtual audio")
+        || name_lower.contains("virtual cable")
+        || name_lower.contains("virtual speaker")
+        || name_lower.contains("virtual microphone")
+        || name_lower.contains("wam cable")
+    {
+        Some("Virtual")
     } else {
         None
     }
@@ -2994,6 +3007,13 @@ fn draw_virtual_cables_subtab(
                     if paired > 0 {
                         out.restart_needed = true;
                     }
+                }
+                if linked_count > 0 && ui.button("Unlink All").clicked() {
+                    for bus in cfg.outputs.iter_mut().filter(|o| o.is_virtual) {
+                        bus.device_id = VIRTUAL_SILENT_ID.to_string();
+                    }
+                    state.cable_status_msg = Some("Unlinked all virtual BUS channels.".to_string());
+                    out.restart_needed = true;
                 }
                 if ui.button("↻ Refresh Devices").clicked() {
                     engine.refresh_devices();
@@ -3282,13 +3302,27 @@ fn draw_virtual_cables_subtab(
     studio_card(
         ui,
         avail_w,
-        "Install Virtual Cable Drivers (Sonar / VB-Cable / Patchd)",
+        "Install Virtual Cable Drivers (Soundweave / Sonar / VB-Cable / Open-Source)",
         "Because Windows requires a Microsoft-signed kernel driver for virtual sound devices, install one of these drivers — then clicking + on BUSES auto-binds each cable.",
         Some("OFFICIAL"),
         tokens,
         |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                if pill_action_button(
+                    ui,
+                    "Soundweave (Free — 4 Cables) ↗",
+                    198.0,
+                    26.0,
+                    true,
+                    cyan,
+                    Color32::from_rgb(0x05, 0x16, 0x1a),
+                    tokens,
+                )
+                .clicked()
+                {
+                    open_external_url(SOUNDWEAVE_URL);
+                }
                 if pill_action_button(
                     ui,
                     "SteelSeries Sonar (Free — 5+ Ch) ↗",
@@ -3320,12 +3354,15 @@ fn draw_virtual_cables_subtab(
                 if ui.button("Patchd Studio ↗").clicked() {
                     open_external_url(PATCHD_URL);
                 }
+                if ui.button("Virtual-Audio-Driver (MIT / Signed) ↗").clicked() {
+                    open_external_url(VIRTUAL_AUDIO_DRIVER_URL);
+                }
             });
             ui.add_space(8.0);
             for step in [
-                "1. Install SteelSeries Sonar (free 5+ virtual channels), VB-Cable (+ A+B / C+D for 5 cables), or Patchd, then reboot if prompted.",
-                "2. Click Refresh Devices above — every installed cable pair (Sonar, VB-Cable, Voicemeeter, Patchd, VAC) is detected automatically.",
-                "3. Whenever you click + on BUSES in the mixer, it automatically binds the next unused virtual cable (or lets you pick one here).",
+                "1. Install Soundweave (4 free virtual cables), SteelSeries Sonar (5+ free channels), VB-Cable (+ A+B / C+D), Patchd, or the open-source Virtual-Audio-Driver.",
+                "2. Click Refresh Devices above — installed cable pairs (Soundweave, Sonar, VB-Cable, Voicemeeter, Patchd, VAC, SAR, WAM) appear automatically.",
+                "3. Clicking + on BUSES in the mixer automatically binds the next unused virtual cable. To build your own custom driver, see driver/virtual-cable-starter/.",
             ] {
                 ui.add(
                     egui::Label::new(RichText::new(step).size(10.0).color(tokens.text_mid)).wrap(),

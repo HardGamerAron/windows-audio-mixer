@@ -1957,7 +1957,7 @@ impl MixerApp {
                     VIRTUAL_SILENT_ID.to_string(),
                     (
                         format!(
-                            "{bus_label} created (no free virtual cable found). Install SteelSeries Sonar, VB-Cable, or Patchd to expose it to Windows apps."
+                            "{bus_label} created (no free virtual cable found). Install Soundweave (4 free), SteelSeries Sonar (5+ free), VB-Cable, or Patchd to expose it to Windows apps."
                         ),
                         true,
                     ),

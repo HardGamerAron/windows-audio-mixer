@@ -1,4 +1,4 @@
-use crate::model::{HotkeyAction, Language, MeterDecay, Skin, UiPreset, UpdateSchedule};
+use crate::model::{HotkeyAction, Language, MeterDecay, Skin, UpdateSchedule};
 
 #[allow(dead_code)]
 pub struct Strings {
@@ -333,66 +333,6 @@ impl Strings {
             (_, Language::Spanish) => "Complete Spanish interface and DSP settings.",
             (_, Language::Hungarian) => "Complete Hungarian interface and effect descriptions.",
             (_, Language::German) => "Complete German interface and effects.",
-        }
-    }
-
-    pub fn preset_title(&self, p: UiPreset) -> &'static str {
-        match (self.lang, p) {
-            (Language::Hungarian, UiPreset::DeepSlate) => "Mély Pala (Deep Slate)",
-            (Language::Hungarian, UiPreset::StudioGlass) => "Pala Üveg",
-            (Language::Hungarian, UiPreset::MinimalOverlay) => "Pala Minimál",
-            (Language::Hungarian, UiPreset::DaylightFrost) => "Pala Ibolya",
-            (Language::Hungarian, UiPreset::CompactStreamer) => "Pala Kompakt",
-            (Language::Hungarian, UiPreset::Custom) => "Egyéni",
-            (Language::German, UiPreset::DeepSlate) => "Tiefes Schiefergrau",
-            (Language::German, UiPreset::StudioGlass) => "Schiefer Glas",
-            (Language::German, UiPreset::MinimalOverlay) => "Schiefer Minimal",
-            (Language::German, UiPreset::DaylightFrost) => "Schiefer Violett",
-            (Language::German, UiPreset::CompactStreamer) => "Schiefer Kompakt",
-            (Language::German, UiPreset::Custom) => "Benutzerdefiniert",
-            (Language::Spanish, UiPreset::DeepSlate) => "Pizarra Profunda",
-            (Language::Spanish, UiPreset::StudioGlass) => "Cristal Pizarra",
-            (Language::Spanish, UiPreset::MinimalOverlay) => "Pizarra Mínima",
-            (Language::Spanish, UiPreset::DaylightFrost) => "Pizarra Violeta",
-            (Language::Spanish, UiPreset::CompactStreamer) => "Pizarra Compacta",
-            (Language::Spanish, UiPreset::Custom) => "Personalizado",
-            (Language::French, UiPreset::DeepSlate) => "Ardoise Profonde",
-            (Language::French, UiPreset::StudioGlass) => "Verre Ardoise",
-            (Language::French, UiPreset::MinimalOverlay) => "Ardoise Minimal",
-            (Language::French, UiPreset::DaylightFrost) => "Ardoise Violet",
-            (Language::French, UiPreset::CompactStreamer) => "Ardoise Compact",
-            (Language::French, UiPreset::Custom) => "Personnalisé",
-            _ => p.title(),
-        }
-    }
-
-    pub fn preset_desc(&self, p: UiPreset) -> &'static str {
-        match (self.lang, p) {
-            (Language::Hungarian, UiPreset::DeepSlate) => "Kontrasztos hűvös palaszürke felület a kiváló olvashatóságért.",
-            (Language::Hungarian, UiPreset::StudioGlass) => "Hűvös palaszürke színek enyhén áttetsző üveg panelekkel és telemetriával.",
-            (Language::Hungarian, UiPreset::MinimalOverlay) => "Letisztult mély palaszürke, rejtett felső telemetriával és kevesebb díszítéssel.",
-            (Language::Hungarian, UiPreset::DaylightFrost) => "Palaszürke felületek visszafogott ibolya üveg kiemelésekkel.",
-            (Language::Hungarian, UiPreset::CompactStreamer) => "Palaszürke téma keskenyebb csatornasávokkal, hogy több bemenet férjen el.",
-            (Language::Hungarian, UiPreset::Custom) => "Egyéni megjelenési és elrendezési beállítások.",
-            (Language::German, UiPreset::DeepSlate) => "Kontrastreiche kühle Schieferflächen für optimale Lesbarkeit.",
-            (Language::German, UiPreset::StudioGlass) => "Kühle Schieferpalette mit dezentem Milchglas und Telemetrie.",
-            (Language::German, UiPreset::MinimalOverlay) => "Reduziertes Schiefergrau ohne Telemetrie-Karten für weniger Ballast.",
-            (Language::German, UiPreset::DaylightFrost) => "Schieferflächen mit dezenten Violett-Akzenten und voller Telemetrie.",
-            (Language::German, UiPreset::CompactStreamer) => "Schieferpalette mit schmaleren Kanalzügen für mehr Eingänge nebeneinander.",
-            (Language::German, UiPreset::Custom) => "Benutzerdefiniertes Erscheinungsbild.",
-            (Language::Spanish, UiPreset::DeepSlate) => "Superficies pizarra oscuras de alto contraste para máxima legibilidad.",
-            (Language::Spanish, UiPreset::StudioGlass) => "Paleta pizarra oscura con paneles de cristal esmerilado y telemetría.",
-            (Language::Spanish, UiPreset::MinimalOverlay) => "Pizarra depurada ocultando la telemetría superior y elementos extra.",
-            (Language::Spanish, UiPreset::DaylightFrost) => "Superficies pizarra combinadas con acentos violetas y telemetría completa.",
-            (Language::Spanish, UiPreset::CompactStreamer) => "Paleta pizarra con canales más estrechos para ver más entradas juntas.",
-            (Language::Spanish, UiPreset::Custom) => "Configuración personalizada de apariencia.",
-            (Language::French, UiPreset::DeepSlate) => "Surfaces ardoise contrastées pour une lisibilité optimale.",
-            (Language::French, UiPreset::StudioGlass) => "Palette ardoise sombre avec verre dépoli discret et télémétrie.",
-            (Language::French, UiPreset::MinimalOverlay) => "Ardoise épurée masquant la télémétrie supérieure pour moins d'encombrement.",
-            (Language::French, UiPreset::DaylightFrost) => "Surfaces ardoise associées à des reflets violets discrets.",
-            (Language::French, UiPreset::CompactStreamer) => "Palette ardoise avec tranches compactes pour afficher plus d'entrées.",
-            (Language::French, UiPreset::Custom) => "Apparence et disposition personnalisées.",
-            _ => p.desc(),
         }
     }
 

@@ -51,7 +51,6 @@ fn run_chain(chain: &[LiveNode], mut l: f32, mut r: f32, dry: &[(f32, f32)]) -> 
 
 #[derive(Clone)]
 struct LiveBus {
-    is_virtual: bool,
     gain: f32,
     mute: bool,
     chain: Vec<LiveNode>,
@@ -371,7 +370,6 @@ impl AudioEngine {
             .outputs
             .iter()
             .map(|b| LiveBus {
-                is_virtual: b.is_virtual,
                 gain: db_to_gain(b.gain_db),
                 mute: b.mute,
                 chain: chain(&b.dsp),

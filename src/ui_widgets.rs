@@ -871,6 +871,7 @@ pub fn send_pill_button(
     response
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn pill_action_button(
     ui: &mut Ui,
     label: &str,

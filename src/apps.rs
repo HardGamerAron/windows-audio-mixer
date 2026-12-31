@@ -411,7 +411,7 @@ mod imp {
         }
         state
             .apps
-            .sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+            .sort_by_key(|a| a.display_name.to_lowercase());
         state.apps
     }
 
@@ -656,8 +656,12 @@ mod imp {
                                 data_ptr as *const f32,
                                 (num_frames as usize) * 2,
                             );
-                            for frame in samples.chunks_exact(2) {
-                                ring.push_frame(frame[0], frame[1]);
+        let (first, rest) = samples.as_chunks::<2>();
+                            for chunk in first {
+                                ring.push_frame(chunk[0], chunk[1]);
+                            }
+                            for chunk in rest.chunks(2) {
+                                ring.push_frame(chunk[0], chunk[1]);
                             }
                         }
                         let _ = ((*cap_vtbl).release_buffer)(capture_ptr, num_frames);

@@ -134,60 +134,6 @@ pub enum UiPreset {
     Custom,
 }
 
-impl UiPreset {
-    pub const SELECTABLE: [UiPreset; 5] = [
-        UiPreset::DeepSlate,
-        UiPreset::StudioGlass,
-        UiPreset::MinimalOverlay,
-        UiPreset::DaylightFrost,
-        UiPreset::CompactStreamer,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            UiPreset::DeepSlate => "Deep Slate",
-            UiPreset::StudioGlass => "Slate Glass",
-            UiPreset::MinimalOverlay => "Slate Minimal",
-            UiPreset::DaylightFrost => "Slate Violet",
-            UiPreset::CompactStreamer => "Slate Compact",
-            UiPreset::Custom => "Custom",
-        }
-    }
-
-    pub fn tag(self) -> &'static str {
-        match self {
-            UiPreset::DeepSlate => "SLATE · 92%",
-            UiPreset::StudioGlass => "GLASS · 86%",
-            UiPreset::MinimalOverlay => "CLEAN · 74%",
-            UiPreset::DaylightFrost => "VIOLET · 88%",
-            UiPreset::CompactStreamer => "COMPACT · 92%",
-            UiPreset::Custom => "CUSTOM",
-        }
-    }
-
-    pub fn desc(self) -> &'static str {
-        match self {
-            UiPreset::DeepSlate => "High-contrast cool slate surfaces for crisp readability over busy wallpapers.",
-            UiPreset::StudioGlass => "Cool deep-slate palette with subtle frosted glass panels and telemetry.",
-            UiPreset::MinimalOverlay => "Streamlined deep slate hiding telemetry and extra chrome for low clutter.",
-            UiPreset::DaylightFrost => "Deep-slate surfaces paired with muted violet glass accents and full telemetry.",
-            UiPreset::CompactStreamer => "Deep-slate palette with tighter channel strips so more inputs fit side-by-side.",
-            UiPreset::Custom => "Customized appearance and layout settings.",
-        }
-    }
-
-    pub fn dot_rgb(self) -> [u8; 3] {
-        match self {
-            UiPreset::DeepSlate => [0x64, 0x74, 0x8b],
-            UiPreset::StudioGlass => [0x47, 0x55, 0x69],
-            UiPreset::MinimalOverlay => [0x94, 0xa3, 0xb8],
-            UiPreset::DaylightFrost => [0x8b, 0x5c, 0xf6],
-            UiPreset::CompactStreamer => [0x2e, 0xe6, 0xa6],
-            UiPreset::Custom => [0xa7, 0x8b, 0xfa],
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HotkeyAction {
     ToggleEngine,
@@ -1021,7 +967,7 @@ impl AppConfig {
 
     pub fn effective_meter_fps(&self) -> u32 {
         if self.low_gpu_mode {
-            self.meter_fps.min(15).max(10)
+            self.meter_fps.clamp(10, 15)
         } else {
             self.meter_fps.clamp(10, 60)
         }

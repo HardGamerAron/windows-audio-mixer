@@ -325,8 +325,10 @@ mod imp {
             if !hbm_color.is_null() && !bits.is_null() {
                 let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (W * H * 4) as usize);
                 for (src_px, dst_px) in rgba[..(W * H * 4) as usize]
-                    .chunks_exact(4)
-                    .zip(dst.chunks_exact_mut(4))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(dst.chunks_mut(4))
                 {
                     let a = src_px[3] as u16;
                     dst_px[0] = ((src_px[2] as u16 * a) / 255) as u8; // B

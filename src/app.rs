@@ -48,6 +48,9 @@ enum PendingDelete {
     Bus { id: String, label: String },
 }
 
+/// Snapshot of latency figures (ms) shown in the header telemetry popups.
+type LatencyStats = (f32, f32, f32, f32, f32, Vec<(String, f32)>, Vec<(String, f32)>);
+
 pub struct MixerApp {
     config: AppConfig,
     engine: crate::audio::AudioEngine,
@@ -221,20 +224,6 @@ impl MixerApp {
         }
     }
 
-    fn enter_tray_mode(&mut self, ctx: &egui::Context) {
-        if !self.tray_mode {
-            let cur = ctx.screen_rect().size();
-            if cur.x >= 520.0 && cur.y >= 360.0 {
-                self.last_window_size = cur;
-            }
-            self.tray_mode = true;
-            self.header_popup = HeaderPopup::None;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(320.0, 130.0)));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(380.0, 146.0)));
-        }
-    }
-
     fn exit_tray_mode(&mut self, ctx: &egui::Context) {
         if self.tray_mode {
             self.tray_mode = false;
@@ -339,7 +328,7 @@ impl MixerApp {
         }
     }
 
-    fn compute_latency_stats(&self) -> (f32, f32, f32, f32, f32, Vec<(String, f32)>, Vec<(String, f32)>) {
+    fn compute_latency_stats(&self) -> LatencyStats {
         let live = self.engine.running;
         let engine_ms = if live {
             self.engine.measured_engine_ms()
@@ -576,7 +565,7 @@ impl MixerApp {
                             header_sep_dot(ui, tokens);
                         }
                         let sr_hz = self.engine.active_sample_rate;
-                        let sr_txt = if sr_hz % 1000 == 0 {
+                        let sr_txt = if sr_hz.is_multiple_of(1000) {
                             format!("{} KHZ", sr_hz / 1000)
                         } else {
                             format!("{:.1} KHZ", sr_hz as f32 / 1000.0)
@@ -2816,11 +2805,7 @@ fn draw_output_strip(
     let border_alpha = (base_alpha + (245.0 - base_alpha) * level) as u8;
 
     let frame_resp = egui::Frame::new()
-        .fill(blend(
-            tokens.bg_strip,
-            accent,
-            if tokens.dark { 0.06 } else { 0.06 },
-        ))
+        .fill(blend(tokens.bg_strip, accent, 0.06))
         .stroke(Stroke::new(1.2_f32, rgba(color_rgb, border_alpha)))
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::symmetric(7, 7))
@@ -3125,7 +3110,7 @@ impl eframe::App for MixerApp {
                         );
                         self.backdrop_cache = Some((self.config.skin, tex));
                     }
-                    if let Some(_) = &self.backdrop_cache {
+                    if self.backdrop_cache.is_some() {
                         paint_glass_backdrop_texture(ui.painter(), ui.max_rect(), tokens);
                     }
                 }

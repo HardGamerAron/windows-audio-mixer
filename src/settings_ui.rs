@@ -2851,7 +2851,7 @@ pub(crate) fn detect_virtual_cables(engine: &AudioEngine) -> Vec<DetectedCablePa
         }
     }
 
-    pairs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    pairs.sort_by_key(|a| a.name.to_lowercase());
     pairs
 }
 
@@ -2895,7 +2895,7 @@ pub(crate) fn next_free_virtual_cable(
         .collect();
     pairs.into_iter().find_map(|p| {
         let pid = p.playback_id?;
-        if used.iter().any(|u| *u == pid.as_str()) {
+        if used.contains(&pid.as_str()) {
             None
         } else {
             Some((pid, p.name))

@@ -91,7 +91,7 @@ pub fn dsp_rack(
                 rail_ui(
                     ui,
                     state,
-                    nodes,
+                    &mut nodes[..],
                     tr,
                     tokens,
                     &mut changed,
@@ -115,7 +115,7 @@ pub fn dsp_rack(
                 pane_ui(
                     ui,
                     state,
-                    nodes,
+                    &mut nodes[..],
                     sidechains,
                     sample_rate,
                     live_meter,
@@ -134,7 +134,7 @@ pub fn dsp_rack(
             rail_ui(
                 ui,
                 state,
-                nodes,
+                &mut nodes[..],
                 tr,
                 tokens,
                 &mut changed,
@@ -189,7 +189,7 @@ pub fn dsp_rack(
 fn rail_ui(
     ui: &mut Ui,
     state: &mut DspUi,
-    nodes: &mut Vec<DspNode>,
+    nodes: &mut [DspNode],
     tr: &Strings,
     tokens: ThemeTokens,
     changed: &mut bool,
@@ -384,7 +384,7 @@ fn rail_row(
 fn pane_ui(
     ui: &mut Ui,
     state: &mut DspUi,
-    nodes: &mut Vec<DspNode>,
+    nodes: &mut [DspNode],
     sidechains: &[(String, String)],
     sample_rate: f32,
     live_meter: Option<NodeMeterSnap>,

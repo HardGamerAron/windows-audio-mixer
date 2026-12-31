@@ -485,8 +485,9 @@ impl NodeProc {
 
     /// Applies new parameter values without clearing filter or delay memory.
     pub fn update(&mut self, node: &DspNode) {
-        for i in 0..node.kind.params().len().min(8) {
-            self.p[i] = node.param(i);
+        let n = node.kind.params().len().min(8);
+        for (i, dst) in self.p.iter_mut().enumerate().take(n) {
+            *dst = node.param(i);
         }
         let (sr, p) = (self.sr, self.p);
         use NodeKind::*;
@@ -793,7 +794,7 @@ impl NodeProc {
             Autotune => {
                 self.hold[0] += mono * 0.25;
                 self.count += 1;
-                if self.count % 4 == 0 {
+                if self.count.is_multiple_of(4) {
                     let len = self.pitch_buf.len();
                     // Slide the window by 256 decimated samples (about 21 ms) per estimate.
                 let at = len - 256 + (self.count / 4 - 1) as usize % 256;
@@ -909,7 +910,7 @@ impl NodeProc {
                 if self.prev <= 0.0 && low > 0.0 {
                     self.count = self.count.wrapping_add(1);
                     let every = if self.kind == SubBass && p[0] >= 0.5 { 2 } else { 1 };
-                    if self.count % every == 0 {
+                    if self.count.is_multiple_of(every) {
                         self.flip = -self.flip;
                     }
                 }
@@ -945,7 +946,7 @@ impl NodeProc {
                 (y, y)
             }
             Bitcrush => {
-                if self.count % (p[1].round() as u32).max(1) == 0 {
+                if self.count.is_multiple_of((p[1].round() as u32).max(1)) {
                     let steps = 2.0_f32.powf(p[0].round() - 1.0);
                     self.hold = [(l * steps).round() / steps, (r * steps).round() / steps];
                 }
@@ -1040,7 +1041,7 @@ impl NodeProc {
                 } else {
                     (1.0 - (2.0 * drift - 1.0).abs()) * 3.99
                 };
-                if self.count % 32 == 0 {
+                if self.count.is_multiple_of(32) {
                     let i = pos as usize;
                     let f = pos - i as f32;
                     for k in 0..3 {

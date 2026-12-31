@@ -1,63 +1,157 @@
-# Windows Audio Mixer (Rust)
+<div align="center">
 
-Low-memory native Windows studio audio mixer built in pure Rust with **`eframe`/`egui`** (hardware-accelerated native UI) and **`cpal`** (Windows WASAPI). No WebView2, Chromium, Electron, or Node.js runtime required—typical RAM usage is ~15–35 MB.
+# 🎚️ Windows Audio Mixer
 
-> **Build Note:** Build and run the executable natively on Windows using the steps below or via the included **Build Windows Executable** GitHub Actions workflow.
+**A low-memory native Windows studio audio mixer in pure Rust — `eframe`/`egui` hardware-accelerated UI + `cpal` WASAPI engine. No WebView2, no Chromium, no Electron, no Node.js runtime.**
 
-## Features
-- **3-Column Studio Console:** `INPUTS` | `HARDWARE` | `BUSES` with `- [count] +` steppers on every section and clean spacing even when sections are empty.
-- **Resizable Columns & Dividers:** Drag the right edge of any input, hardware, or bus strip to resize it, or drag the vertical dividers between **INPUTS**, **HARDWARE**, and **BUSES**. Double-click any handle or divider to reset; widths persist automatically.
-- **Live Routing & Solo:** Color-coded **HW** and **BUS** send pills, per-channel `M` (Mute), `S` (Solo gating), `FX` toggle, and live `N SRC` source counters.
-- **DSP Node Chains:** Every input strip has a `DSP` window with an ordered, searchable set of effects (dynamics, EQ and filters, pitch, modulation, reverb, lo-fi, vocal, synthesis).
-- **Patchd-Style App Lasso (`APP`):** Capture individual running Windows 10/11 apps directly onto any input strip using built-in WASAPI Process Loopback (no virtual cable driver required), with a 1-click **Windows App Volume** shortcut to avoid double audio.
-- **Virtual Cables Manager (4+ Channels):** Dedicated **Settings → Virtual Cables** tab that auto-detects installed cable pairs (**Soundweave**, **SteelSeries Sonar**, **VB-Cable**, **Voicemeeter**, **Patchd**, **VAC**, **SAR**, and **Virtual-Audio-Driver**), provides 1-click **Ensure 4 Virtual Channels** / **Auto-Pair Cables** / **Unlink All**, and automatically binds the next free cable whenever you click **`+` on BUSES**.
-- **Native System Tray:** Clicking `×` hides the mixer to the Windows system tray (hidden icons) while audio keeps running; left-click restores and right-click provides **Restore** / **Exit**.
-- **Mute Indicator:** Muted strips get a soft red glow.
-- **Themes, Skins & Windows Integration:** 5 matching Skin cards, purple Zoom slider with numeric input & scroll-wheel support, Windows startup registry toggle, VST2/VST3 import & folder scanning, and automatic settings persistence at `%APPDATA%\WindowsAudioMixer\native-config.json`.
-- **Clean Device Support:** Handles `F32`, `I16`, and `U16` WASAPI audio formats across multiple simultaneous hardware & virtual bus output streams, plus **App Capture (No Cable)**, **Silent Virtual Input**, **No Cable (Meter Only)**, and **Test Signal (220 Hz)** sources.
+[![Rust](https://img.shields.io/badge/rust-stable-fce68f?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Version](https://img.shields.io/badge/version-v0.1.0-8a2be2)](./Cargo.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4?logo=windows&logoColor=white)](https://github.com/HardGamerAron/windows-audio-mixer)
+[![UI](https://img.shields.io/badge/UI-eframe%20%2B%20egui-orange)](https://www.eframe.dev/)
+[![Audio](https://img.shields.io/badge/audio-WASAPI%20%2F%20cpal-success)](https://github.com/RustAudio/cpal)
 
-## Build & Run on Windows
-1. Install Rust via [rustup.rs](https://rustup.rs/) (MSVC toolchain + Visual Studio Build Tools C++ workload).
+</div>
+
+---
+
+## ✨ Features
+
+| Area | What you get |
+|---|---|
+| 🎛️ **3-Column Studio Console** | `INPUTS` \| `HARDWARE` \| `BUSES` with `- [count] +` steppers on every section, live routing, solo gating, and per-strip source counters. |
+| ↔️ **Resizable Columns & Dividers** | Drag any strip edge or the dividers between sections; double-click a handle to reset. Widths persist in the config. |
+| 🔊 **DSP Node Chains** | Every input strip and bus has a `DSP` rack: ordered, searchable chains of **39 real-time nodes** across **10 categories** (dynamics, EQ/filters, pitch, modulation, space/reverb, character/lo-fi, vocal, synthesis). |
+| 🎯 **Patchd-Style App Lasso (`APP`)** | Capture individual running Windows apps directly onto any input strip via WASAPI Process Loopback — no virtual cable needed — with a 1-click **Windows App Volume** shortcut to avoid double audio. |
+| 🧩 **Virtual Cables Manager** | **Settings → Virtual Cables** auto-detects installed cable pairs (**Soundweave**, **SteelSeries Sonar**, **VB-Cable**, **Voicemeeter**, **Patchd**, **VAC**, **SAR**, **Virtual-Audio-Driver**), offers 1-click **Ensure 4 Virtual Channels** / **Auto-Pair Cables** / **Unlink All**, and binds the next free cable whenever you press **`+` on BUSES**. |
+| 🖥️ **Native System Tray** | Click `×` to hide the mixer to the Windows system tray while audio keeps running; left-click restores, right-click offers **Restore** / **Exit**. |
+| 🔥 **Mute Glow & Telemetry** | Muted strips get a soft red glow; peak readouts, source badges, and active glow are all toggleable. |
+| 🎨 **Themes, Skins & UI Presets** | **5 skins** (`StudioGlass`, `Obsidian`, `AuroraGlass`, `MidnightViolet`, `DaylightGlass`) and **5 UI presets** (`DeepSlate`, `StudioGlass`, `MinimalOverlay`, `DaylightFrost`, `CompactStreamer`) with a purple zoom slider and scroll-wheel support. |
+| 🌍 **5 Languages** | English, Hungarian (Magyar), German (Deutsch), Spanish (Español), French (Français) — switchable from General settings. |
+| ⌨️ **Global Hotkeys** | 7 bindable actions (engine toggle, master mute, volume up/down, mic mute, FX bypass, tray toggle) with media-key support. |
+| 🩺 **Device Formats & Sources** | Handles `F32`, `I16`, `U16` WASAPI formats across many simultaneous output streams, plus **App Capture (No Cable)**, **Silent Virtual Input**, **No Cable (Meter Only)**, and **Test Signal (220 Hz)**. |
+| 💾 **Config Persistence** | Everything is saved to `%APPDATA%\WindowsAudioMixer\native-config.json` — routing, skins, hotkeys, VST imports, update schedule, and license state. |
+
+---
+
+## 🎛️ DSP Node Catalogue
+
+| Category | Nodes |
+|---|---|
+| **UTILITY** | Passthrough · Noise Suppression · Gain |
+| **DYNAMICS** | Sidechain Compressor · Gate · Compressor · Limiter · Downward Expander · Upward Expander · De-esser · Transient |
+| **EQ & FILTER** | Sidechain EQ · EQ · High-pass · Low-pass |
+| **PITCH** | Pitch Shifter · Autotune · Formant Shifter · Harmonizer |
+| **MODULATION** | Chorus · Flanger · Phaser · Ring Modulator · Vibrato |
+| **SPACE & REVERB** | Reverb · Delay |
+| **CHARACTER & DISTORTION** | Saturator · Sub Bass · Monster |
+| **LO-FI & COMMS** | Comms · Bitcrush · Comb · Squelch |
+| **VOCAL** | Whisper · Intimacy · De-Breath |
+| **SYNTHESIS** | Vocoder · Talkbox · Ambient |
+
+---
+
+## ⌨️ Default Hotkeys
+
+| Action | Shortcut | Media Key |
+|---|---|---|
+| Start / Stop Audio Engine | `Ctrl+Shift+E` | — |
+| Mute / Unmute Master Output | — | Volume Mute |
+| Master Volume +5% | — | Volume Up |
+| Master Volume −5% | — | Volume Down |
+| Mute / Unmute Input 1 (Mic) | `Ctrl+Shift+M` | — |
+| Bypass / Enable Input 1 FX Chain | `Ctrl+Shift+F` | — |
+| Show / Minimize to Tray | `Ctrl+Shift+H` | — |
+
+Hotkeys are fully configurable in **Settings → Hotkeys** and can be disabled entirely.
+
+---
+
+## 🚀 Build & Run on Windows
+
+1. Install [Rust](https://rustup.rs/) (MSVC toolchain + the *Visual Studio Build Tools → C++* workload).
 2. Build the optimized release binary:
+
    ```powershell
    cargo build --release
    ```
-3. Run:
+
+3. Run it:
+
    ```powershell
    .\target\release\windows-audio-mixer.exe
    ```
 
-## Create Windows Setup Installer
-To create the official Windows Setup Installer (`.exe`) and portable ZIP package:
-1. Ensure [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed:
+---
+
+## 📦 Windows Setup Installer & Portable Package
+
+To build the official setup wizard and portable ZIP:
+
+1. Install [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
    ```powershell
    winget install --id JRSoftware.InnoSetup -e
    # or: choco install innosetup -y
    ```
-2. Run the automated installer builder script:
+
+2. Run the builder script:
+
    ```powershell
    .\build-installer.ps1
-   # Or simply double-click build-installer.bat
+   # or double-click build-installer.bat
    ```
-3. The generated setup wizard will be ready in:
-   `target\installer\Windows-Audio-Mixer-Setup-v0.1.0.exe`
 
-## GitHub Actions Automated Release
-The included `.github/workflows/build-windows.yml` workflow automatically builds `windows-audio-mixer.exe`, compiles the Inno Setup installer, and publishes them to GitHub Releases whenever a version tag (e.g. `v0.1.0`) is pushed.
+3. Output lands in `target\installer\`:
+   - `Windows-Audio-Mixer-Setup-v0.1.0.exe` — the setup wizard
+   - `Windows-Audio-Mixer-v0.1.0-portable.zip` — portable package
 
-## Project Structure
-- `Cargo.toml` — Crate configuration and size/performance release profile
-- `src/main.rs` — Windows native entry point (`windows_subsystem = "windows"` on release builds)
-- `src/app.rs` — 3-column studio console UI, custom titlebar, tray dock, hotkeys, and EQ/DSP windows
-- `src/settings_ui.rs` — Studio Settings view (General/Skins/Zoom/Hotkeys, Virtual Cables, VST2/VST3 import, Update Checker, License)
-- `src/apps.rs` — Windows running-app enumeration, WASAPI Process Loopback capture, and Sound Settings launchers
-- `src/tray.rs` — Zero-dependency Win32 system tray ("hidden icons") integration
-- `src/dsp_ui.rs` — Interactive DSP rack and parametric EQ editor UI
-- `src/ui_widgets.rs` — Custom `egui` faders, switches, pills, app lasso button, and resize handles
-- `src/audio.rs` — Real-time multi-output Windows WASAPI `cpal` audio engine and lock-free meter bank
-- `src/dsp.rs` — RBJ biquad EQ filters, soft limiter, and bounded SPSC stereo ring buffers
-- `src/fx.rs` / `src/nodes.rs` — Real-time DSP node catalogue and audio processors
-- `src/model.rs` — Data model, routing helpers, skin palettes, dB math, and JSON config persistence
-- `src/i18n.rs` — Multi-language UI strings
-- `assets/` — Application icons (`icon.ico`, `icon.png`, `icon_64.rgba`)
-- `driver/virtual-cable-starter/` — Optional WDK/SysVAD `.inf` template and test-signing scripts for building your own custom 4-channel virtual audio driver
+> The script accepts `-SkipCargoBuild` and `-PortableOnly` switches if you want finer control.
+
+---
+
+## 🤖 GitHub Actions Release
+
+`.github/workflows/build-windows.yml` runs on a `v*` tag push (or manually via *workflow dispatch*): it compiles the release binary, builds the Inno Setup installer, packages the portable ZIP, uploads all artifacts, and publishes them to **GitHub Releases** with auto-generated notes.
+
+---
+
+## 🗂️ Project Structure
+
+```
+windows-audio-mixer/
+├── Cargo.toml                 # Crate config & minimal-RAM release profile (LTO, strip)
+├── installer.iss               # Inno Setup 6 script (x64, LZMA2/ultra)
+├── build-installer.ps1 / .bat # One-shot installer + portable ZIP builder
+├── .github/workflows/          # Automated Windows build & release
+├── assets/                     # icon.ico, icon.png, icon_64.rgba (window icon)
+├── src/
+│   ├── main.rs                 # Native entry point (windows_subsystem = "windows")
+│   ├── app.rs                  # 3-column console, titlebar, tray dock, hotkeys, EQ/DSP windows
+│   ├── settings_ui.rs          # Settings view (General / Virtual Cables / VST / Updates / License)
+│   ├── apps.rs                 # Running-app enumeration, WASAPI Process Loopback, volume launchers
+│   ├── tray.rs                 # Zero-dependency Win32 system tray ("hidden icons")
+│   ├── dsp_ui.rs               # Interactive DSP rack & parametric EQ editor
+│   ├── ui_widgets.rs           # egui faders, switches, pills, app lasso, resize handles
+│   ├── audio.rs                # Multi-output WASAPI engine (cpal) & lock-free meter bank
+│   ├── dsp.rs                  # RBJ biquads, soft limiter, SPSC ring buffers
+│   ├── fx.rs / nodes.rs        # DSP node processors & the 39-node catalogue
+│   ├── model.rs                # Data model, routing helpers, palettes, dB math, JSON config
+│   └── i18n.rs                 # Multi-language UI strings
+└── driver/
+    └── virtual-cable-starter/  # Optional WDK/SysVAD template for a custom 4-channel cable driver
+```
+
+---
+
+## 📄 License
+
+MIT License — © 2026 Windows Audio Mixer Contributors. See [LICENSE](./LICENSE).
+
+---
+
+<div align="center">
+
+**Built with ❤️ in Rust** · [Report an issue](https://github.com/HardGamerAron/windows-audio-mixer/issues) · [Releases](https://github.com/HardGamerAron/windows-audio-mixer/releases)
+
+</div>

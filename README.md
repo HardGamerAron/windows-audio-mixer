@@ -1,8 +1,9 @@
 <div align="center">
 
-# 🎚️ Windows Audio Mixer
+# Windows Audio Mixer
 
-**A low-memory native Windows studio audio mixer in pure Rust — `eframe`/`egui` hardware-accelerated UI + `cpal` WASAPI engine. No WebView2, no Chromium, no Electron, no Node.js runtime.**
+**A low-memory native Windows studio audio mixer in pure Rust.**
+`eframe`/`egui` hardware-accelerated UI + `cpal` WASAPI engine — no WebView2, no Chromium, no Electron, no Node.js runtime.
 
 [![Rust](https://img.shields.io/badge/rust-stable-fce68f?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Version](https://img.shields.io/badge/version-v0.1.0-8a2be2)](./Cargo.toml)
@@ -10,12 +11,30 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4?logo=windows&logoColor=white)](https://github.com/HardGamerAron/windows-audio-mixer)
 [![UI](https://img.shields.io/badge/UI-eframe%20%2B%20egui-orange)](https://www.eframe.dev/)
 [![Audio](https://img.shields.io/badge/audio-WASAPI%20%2F%20cpal-success)](https://github.com/RustAudio/cpal)
+[![Stars](https://img.shields.io/github/stars/HardGamerAron/windows-audio-mixer?style=flat&logo=github&logoColor=white)](https://github.com/HardGamerAron/windows-audio-mixer/stargazers)
 
 </div>
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="Windows Audio Mixer — 3-column studio console" width="900">
+</p>
+
 ---
 
-## ✨ Features
+## About
+
+Windows Audio Mixer turns your Windows audio devices into a **studio-style routing console**: three columns of **Inputs**, **Hardware outputs** and **Buses**, each strip with live routing, meters, mute/solo and a full **DSP rack**.
+
+It is deliberately **native**:
+
+- **Pure Rust** — one binary, no web runtime. The UI is drawn by `egui` (GPU-accelerated), audio runs through `cpal` on top of **WASAPI** (shared + process loopback).
+- **Low memory** — tuned release profile (LTO, stripped, `panic = abort`), lock-free meter bank, cached textures.
+- **Real-time DSP** — 39 nodes across 10 categories, all parameter-driven and chainable per strip.
+- **No drivers required** — works with the cables and apps you already have (Soundweave, VB-Cable, Sonar, Voicemeeter, Patchd, …), plus an optional WDK template for a custom 4-channel virtual cable driver.
+
+---
+
+## Features
 
 | Area | What you get |
 |---|---|
@@ -23,7 +42,7 @@
 | ↔️ **Resizable Columns & Dividers** | Drag any strip edge or the dividers between sections; double-click a handle to reset. Widths persist in the config. |
 | 🔊 **DSP Node Chains** | Every input strip and bus has a `DSP` rack: ordered, searchable chains of **39 real-time nodes** across **10 categories** (dynamics, EQ/filters, pitch, modulation, space/reverb, character/lo-fi, vocal, synthesis). |
 | 🎯 **Patchd-Style App Lasso (`APP`)** | Capture individual running Windows apps directly onto any input strip via WASAPI Process Loopback — no virtual cable needed — with a 1-click **Windows App Volume** shortcut to avoid double audio. |
-| 🧩 **Virtual Cables Manager** | **Settings → Virtual Cables** auto-detects installed cable pairs (**Soundweave**, **SteelSeries Sonar**, **VB-Cable**, **Voicemeeter**, **Patchd**, **VAC**, **SAR**, **Virtual-Audio-Driver**), offers 1-click **Ensure 4 Virtual Channels** / **Auto-Pair Cables** / **Unlink All**, and binds the next free cable whenever you press **`+` on BUSES**. |
+| 🧩 **Virtual Cables Manager** | **Settings → Virtual Cables** auto-detects installed cable pairs (**Soundweave**, **SteelSeries Sonar**, **VB-Cable**, **Voicemeeter**, **Patchd**, **VAC**, **SAR**, **Virtual-Audio-Driver**), offers 1-click **Ensure 4 Virtual Channels** / **Auto-Pair Cables** / **Unlink All**, and binds the next free cable whenever you press **`+` on BUSES** or **`+` on INPUTS**. |
 | 🖥️ **Native System Tray** | Click `×` to hide the mixer to the Windows system tray while audio keeps running; left-click restores, right-click offers **Restore** / **Exit**. |
 | 🔥 **Mute Glow & Telemetry** | Muted strips get a soft red glow; peak readouts, source badges, and active glow are all toggleable. |
 | 🎨 **Themes, Skins & UI Presets** | **5 skins** (`StudioGlass`, `Obsidian`, `AuroraGlass`, `MidnightViolet`, `DaylightGlass`) and **5 UI presets** (`DeepSlate`, `StudioGlass`, `MinimalOverlay`, `DaylightFrost`, `CompactStreamer`) with a purple zoom slider and scroll-wheel support. |
@@ -34,7 +53,7 @@
 
 ---
 
-## 🎛️ DSP Node Catalogue
+## DSP Node Catalogue
 
 | Category | Nodes |
 |---|---|
@@ -51,7 +70,7 @@
 
 ---
 
-## ⌨️ Default Hotkeys
+## Default Hotkeys
 
 | Action | Shortcut | Media Key |
 |---|---|---|
@@ -67,7 +86,13 @@ Hotkeys are fully configurable in **Settings → Hotkeys** and can be disabled e
 
 ---
 
-## 🚀 Build & Run on Windows
+## Download & Build
+
+### Pre-built binaries
+
+Grab the latest **Setup wizard** and **portable ZIP** from [Releases](https://github.com/HardGamerAron/windows-audio-mixer/releases).
+
+### Build from source
 
 1. Install [Rust](https://rustup.rs/) (MSVC toolchain + the *Visual Studio Build Tools → C++* workload).
 2. Build the optimized release binary:
@@ -82,11 +107,7 @@ Hotkeys are fully configurable in **Settings → Hotkeys** and can be disabled e
    .\target\release\windows-audio-mixer.exe
    ```
 
----
-
-## 📦 Windows Setup Installer & Portable Package
-
-To build the official setup wizard and portable ZIP:
+### Windows installer & portable package
 
 1. Install [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
@@ -110,13 +131,13 @@ To build the official setup wizard and portable ZIP:
 
 ---
 
-## 🤖 GitHub Actions Release
+## GitHub Actions Release
 
 `.github/workflows/build-windows.yml` runs on a `v*` tag push (or manually via *workflow dispatch*): it compiles the release binary, builds the Inno Setup installer, packages the portable ZIP, uploads all artifacts, and publishes them to **GitHub Releases** with auto-generated notes.
 
 ---
 
-## 🗂️ Project Structure
+## Project Structure
 
 ```
 windows-audio-mixer/
@@ -125,6 +146,7 @@ windows-audio-mixer/
 ├── build-installer.ps1 / .bat # One-shot installer + portable ZIP builder
 ├── .github/workflows/          # Automated Windows build & release
 ├── assets/                     # icon.ico, icon.png, icon_64.rgba (window icon)
+├── docs/                       # README screenshot & docs assets
 ├── src/
 │   ├── main.rs                 # Native entry point (windows_subsystem = "windows")
 │   ├── app.rs                  # 3-column console, titlebar, tray dock, hotkeys, EQ/DSP windows
@@ -144,7 +166,7 @@ windows-audio-mixer/
 
 ---
 
-## 📄 License
+## License
 
 MIT License — © 2026 Windows Audio Mixer Contributors. See [LICENSE](./LICENSE).
 

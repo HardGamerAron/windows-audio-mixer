@@ -8,6 +8,10 @@ pub enum TrayAction {
 
 #[cfg(target_os = "windows")]
 mod imp {
+    // Win32 FFI mirrors the Windows API naming (HWND, HICON, NOTIFYICONDATAW, ...);
+    // the capitalized acronym names are intentional.
+    #![allow(clippy::upper_case_acronyms)]
+
     use super::{mpsc, Receiver, Sender, TrayAction};
     use eframe::egui;
     use std::ffi::c_void;

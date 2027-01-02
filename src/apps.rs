@@ -11,6 +11,10 @@ pub struct RunningApp {
 
 #[cfg(target_os = "windows")]
 mod imp {
+    // Win32 FFI mirrors the Windows API naming (HWND, GUID, WNDCLASSEXW, ...);
+    // the capitalized acronym names are intentional.
+    #![allow(clippy::upper_case_acronyms)]
+
     use super::{Arc, RunningApp, StereoRingBuffer};
     use std::collections::HashSet;
     use std::ffi::c_void;

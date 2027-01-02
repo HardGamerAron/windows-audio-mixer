@@ -840,7 +840,7 @@ pub fn send_pill_button(
     let painter = ui.painter_at(rect);
 
     let bg = if active {
-        rgba(color_rgb, if tokens.dark { 55 } else { 190 })
+        rgba(color_rgb, if tokens.dark { 160 } else { 190 })
     } else if response.hovered() {
         if tokens.dark {
             Color32::from_rgba_unmultiplied(255, 255, 255, 14)
@@ -852,7 +852,7 @@ pub fn send_pill_button(
     };
 
     let border = if active {
-        rgba(color_rgb, 210)
+        rgba(color_rgb, 235)
     } else {
         tokens.border_soft
     };
@@ -926,13 +926,33 @@ pub fn bottom_dsp_pill(ui: &mut Ui, count: usize, tokens: ThemeTokens) -> Respon
     let painter = ui.painter_at(rect);
     let hovered = response.hovered();
 
-    let bg = if hovered {
+    let has_nodes = count > 0;
+    let accent = if has_nodes {
+        tokens.accent_purple
+    } else {
+        tokens.accent_mint
+    };
+    let bg = if has_nodes {
+        accent.linear_multiply(if tokens.dark { 0.22 } else { 0.16 })
+    } else if hovered {
         blend(tokens.bg_inset, tokens.accent_mint, 0.16)
     } else {
         tokens.bg_inset
     };
-    let border = if hovered { tokens.accent_mint } else { tokens.border_soft };
-    let fg = if hovered { tokens.accent_mint } else { tokens.text_weak };
+    let border = if has_nodes {
+        accent.linear_multiply(0.75)
+    } else if hovered {
+        tokens.accent_mint
+    } else {
+        tokens.border_soft
+    };
+    let fg = if has_nodes {
+        accent
+    } else if hovered {
+        tokens.accent_mint
+    } else {
+        tokens.text_weak
+    };
 
     painter.rect_filled(rect, CornerRadius::same(4), bg);
     painter.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0_f32, border), StrokeKind::Inside);

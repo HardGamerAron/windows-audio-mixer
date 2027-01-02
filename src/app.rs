@@ -1379,10 +1379,16 @@ impl MixerApp {
 
                                                             ui.add_space(4.0);
 
-                                                            // 2. Device selector + App Lasso + FX patch button
+                                                            // 2. Device selector + App Lasso + FX patch button.
+                                                            // The MIC channel (id "in-1", the default MICROPHONE
+                                                            // strip) drops the lasso — patchd style: a plain source
+                                                            // strip; apps are assigned to the other inputs.
                                                             ui.horizontal(|ui| {
                                                                 ui.spacing_mut().item_spacing.x = 4.0;
-                                                                let lasso_w = if ch.assigned_apps.is_empty() {
+                                                                let is_mic = ch.id == "in-1";
+                                                                let lasso_w = if is_mic {
+                                                                    0.0
+                                                                } else if ch.assigned_apps.is_empty() {
                                                                     26.0
                                                                 } else {
                                                                     22.0
@@ -1424,15 +1430,16 @@ impl MixerApp {
                                                                     }
                                                                 });
 
-                                                                if app_lasso_button(
-                                                                    ui,
-                                                                    ch.assigned_apps.len(),
-                                                                    tokens,
-                                                                )
-                                                                .on_hover_text(
-                                                                    "Assign apps to this channel",
-                                                                )
-                                                                .clicked()
+                                                                if !is_mic
+                                                                    && app_lasso_button(
+                                                                        ui,
+                                                                        ch.assigned_apps.len(),
+                                                                        tokens,
+                                                                    )
+                                                                    .on_hover_text(
+                                                                        "Assign apps to this channel",
+                                                                    )
+                                                                    .clicked()
                                                                 {
                                                                     toggle_app_assign =
                                                                         Some(ch.id.clone());
@@ -1865,12 +1872,35 @@ impl MixerApp {
             restart_needed = true;
         }
         if add_input {
+            self.engine.refresh_devices();
             let id = self.config.alloc_id("in");
             let num = self.config.inputs.len() + 1;
+            let input_label = format!("INPUT {num}");
+            let (dev_id, notice) = if let Some((cable_id, cable_name)) =
+                next_free_virtual_cable(&self.config, &self.engine)
+            {
+                (
+                    cable_id,
+                    (
+                        format!("{input_label} auto-linked to virtual cable: {cable_name}"),
+                        false,
+                    ),
+                )
+            } else {
+                (
+                    VIRTUAL_SILENT_ID.to_string(),
+                    (
+                        format!(
+                            "{input_label} created (no free virtual cable found). Install Soundweave (4 free), SteelSeries Sonar (5+ free), VB-Cable, or Patchd to expose it to Windows apps."
+                        ),
+                        true,
+                    ),
+                )
+            };
             self.config.inputs.push(InputChannel {
                 id,
-                label: format!("INPUT {num}"),
-                device_id: VIRTUAL_SILENT_ID.to_string(),
+                label: input_label,
+                device_id: dev_id,
                 gain_db: 0.0,
                 mute: false,
                 solo: false,
@@ -1886,6 +1916,7 @@ impl MixerApp {
                 dsp: Vec::new(),
                 assigned_apps: Vec::new(),
             });
+            self.cable_notice = Some(notice);
             restart_needed = true;
         }
         if let Some((id, label)) = delete_bus_req {
